@@ -4038,13 +4038,13 @@ function stepRunner(runner, controls, dt) {
 
             const spec = getBlockMaterialSpec(block);
 
-            if (Math.abs((runner.x + runner.width) - block.x) <= 3) {
+            if (Math.abs((runner.x + runner.width) - block.x) <= 6) {
                 runner.touchingWall = 1;
                 runner.wallMaterial = spec.id;
                 runner.wallBlockSpec = spec;
                 break;
             }
-            if (Math.abs(runner.x - (block.x + block.width)) <= 3) {
+            if (Math.abs(runner.x - (block.x + block.width)) <= 6) {
                 runner.touchingWall = -1;
                 runner.wallMaterial = spec.id;
                 runner.wallBlockSpec = spec;
@@ -4059,10 +4059,8 @@ function stepRunner(runner, controls, dt) {
 
     if (!runner.onGround && runner.touchingWall !== 0 && !isIceWallNoClimb) {
         runner.lastWallSide = runner.touchingWall;
-        runner.wallCoyoteTimer = 0.09;
-        if (runner.vy >= -25) {
-            runner.wallTouchReady = true;
-        }
+        runner.wallCoyoteTimer = 0.14;
+        runner.wallTouchReady = true;
     } else if (runner.touchingWall === 0 && runner.wallCoyoteTimer === 0) {
         runner.wallTouchReady = false;
     }
@@ -4115,18 +4113,18 @@ function stepRunner(runner, controls, dt) {
         !isIceWallNoClimb &&
         wallSpec.canWallJump !== false &&
         activeWallSide !== 0 &&
-        runner.wallTouchReady &&
-        pushingAwayFromWall &&
+        (runner.wallTouchReady || runner.wallCoyoteTimer > 0) &&
+        (pushingAwayFromWall || runner.touchingWall !== 0) &&
         (runner.wallJumpCooldown || 0) <= 0
     ) {
-        const kickDir = -activeWallSide;
+        const kickDir = pushingAwayFromWall ? -activeWallSide : -activeWallSide;
         const jumpVy = (wallSpec.wallJumpVy || 455) * breadInertiaMult;
-        const jumpVx = wallSpec.wallJumpVx || 145;
+        const jumpVx = Math.max(wallSpec.wallJumpVx || 145, 165);
 
         runner.vy = -jumpVy;
         runner.vx = kickDir * jumpVx;
         runner.facing = kickDir;
-        runner.wallJumpLock = 0.065;
+        runner.wallJumpLock = 0.085;
         runner.wallJumpCooldown = 0.07;
         runner.wallTouchReady = false;
         runner.wallCoyoteTimer = 0;
@@ -4156,8 +4154,8 @@ function stepRunner(runner, controls, dt) {
         wallSpec.wallStick;
 
     if (isChocolateWall && !runner.onGround && runner.touchingWall !== 0 && runner.vy > 0) {
-        const chocSlide = holdingIntoWall ? (wallSpec.wallSlideMaxSpeed || 24) : 95;
-        runner.vy = Math.min(runner.vy + runner.gravity * 0.25 * dt, chocSlide);
+        const chocSlide = holdingIntoWall ? (wallSpec.wallSlideMaxSpeed || 22) : 68;
+        runner.vy = Math.min(runner.vy + runner.gravity * 0.22 * dt, chocSlide);
     } else {
         const gravMult = touchingClimbableWall && runner.vy > 0 ? (wallSpec.wallGravityMult || 0.58) : 1.0;
         runner.vy += runner.gravity * gravMult * dt;
