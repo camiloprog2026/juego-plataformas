@@ -1,8 +1,10 @@
+require("dotenv").config();
 const http = require("http");
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 const WebSocket = require("ws");
+const db = require("./db");
 
 const PORT = process.env.PORT || 3001;
 const ACCOUNTS_FILE = path.join(__dirname, "accounts.json");
@@ -54,33 +56,33 @@ function loadJsonFile(filePath, fallback) {
     return fallback;
 }
 
-function saveJsonFile(filePath, data) {
-    try {
-        fs.writeFileSync(filePath, JSON.stringify(data, null, 2), "utf8");
-    } catch (err) {
-        console.error(`Error guardando ${path.basename(filePath)}:`, err.message);
-    }
+let accountsDb = {};
+let nequiOrdersDb = {};
+let approvedMapsDb = [];
+let pendingMapsDb = new Map();
+
+function persistAccount(username) {
+    if (!username || !accountsDb[username]) return;
+    db.saveAccount(username, accountsDb[username]);
 }
 
-const accountsDb = loadJsonFile(ACCOUNTS_FILE, {});
-const nequiOrdersDb = loadJsonFile(NEQUI_ORDERS_FILE, {});
-let approvedMapsDb = loadJsonFile(APPROVED_MAPS_FILE, []);
-if (!Array.isArray(approvedMapsDb)) {
-    approvedMapsDb = [];
+function persistNequiOrder(orderKey) {
+    if (!orderKey || !nequiOrdersDb[orderKey]) return;
+    db.saveNequiOrder(orderKey, nequiOrdersDb[orderKey]);
 }
 
-const initialPendingRaw = loadJsonFile(PENDING_MAPS_FILE, []);
-const pendingMapsDb = new Map();
-if (Array.isArray(initialPendingRaw)) {
-    for (const item of initialPendingRaw) {
-        if (item && item.id) {
-            pendingMapsDb.set(String(item.id), item);
-        }
-    }
+function persistPendingMap(mapObj) {
+    if (!mapObj || !mapObj.id) return;
+    db.upsertPendingMap(mapObj);
 }
 
-function persistPendingMaps() {
-    saveJsonFile(PENDING_MAPS_FILE, Array.from(pendingMapsDb.values()));
+function removePendingMap(mapId) {
+    if (!mapId) return;
+    db.deletePendingMap(mapId);
+}
+
+function persistApprovedMaps() {
+    db.syncApprovedMaps(approvedMapsDb);
 }
 
 const TOTAL_MAPS = 4;
@@ -480,7 +482,7 @@ wss.on("connection", (ws) => {
                     gems: 0,
                     bestTime: null
                 };
-                saveJsonFile(ACCOUNTS_FILE, accountsDb);
+                persistAccount(username);
             } else {
                 const existing = accountsDb[username];
                 if (!existing || !verifyPassword(password, existing.passwordHash)) {
@@ -548,7 +550,7 @@ wss.on("connection", (ws) => {
                 targetRoom: String(msg.map.targetRoom || client.room || "sala-1")
             };
             pendingMapsDb.set(submitted.id, submitted);
-            persistPendingMaps();
+            persistPendingMap(submitted);
 
             for (const c of clients.values()) {
                 if (
@@ -579,7 +581,7 @@ wss.on("connection", (ws) => {
             if (!candidate) return;
 
             pendingMapsDb.delete(mapId);
-            persistPendingMaps();
+            removePendingMap(mapId);
 
             if (decision === "approve") {
                 const approvedObj = {
@@ -594,7 +596,7 @@ wss.on("connection", (ws) => {
                 } else {
                     approvedMapsDb.push(approvedObj);
                 }
-                saveJsonFile(APPROVED_MAPS_FILE, approvedMapsDb);
+                persistApprovedMaps();
             }
 
             broadcastAll({
@@ -625,7 +627,7 @@ wss.on("connection", (ws) => {
             if (!client.accountUsername || !accountsDb[client.accountUsername]) return;
             const acc = accountsDb[client.accountUsername];
             acc.breads = (Number(acc.breads) || 0) + 1;
-            saveJsonFile(ACCOUNTS_FILE, accountsDb);
+            persistAccount(client.accountUsername);
             ws.send(
                 JSON.stringify({
                     type: "shop_result",
@@ -697,11 +699,11 @@ wss.on("connection", (ws) => {
                 receiptCode,
                 createdAt: new Date().toISOString()
             };
-            saveJsonFile(NEQUI_ORDERS_FILE, nequiOrdersDb);
+            persistNequiOrder(duplicateKey);
 
             const acc = accountsDb[client.accountUsername];
             acc.gems = (Number(acc.gems) || 0) + pkg.gems;
-            saveJsonFile(ACCOUNTS_FILE, accountsDb);
+            persistAccount(client.accountUsername);
 
             ws.send(
                 JSON.stringify({
@@ -792,7 +794,7 @@ wss.on("connection", (ws) => {
                 client.state.equippedAccessory = item.value;
             }
 
-            saveJsonFile(ACCOUNTS_FILE, accountsDb);
+            persistAccount(client.accountUsername);
 
             ws.send(
                 JSON.stringify({
@@ -829,7 +831,7 @@ wss.on("connection", (ws) => {
                 client.state.equippedAccessory = item.value;
             }
 
-            saveJsonFile(ACCOUNTS_FILE, accountsDb);
+            persistAccount(client.accountUsername);
             broadcastToRoom(client.room, {
                 type: "player_state",
                 player: serializeClientState(client)
@@ -923,8 +925,8 @@ wss.on("connection", (ws) => {
                     accountChanged = true;
                 }
             }
-            if (accountChanged) {
-                saveJsonFile(ACCOUNTS_FILE, accountsDb);
+            if (accountChanged && client.accountUsername) {
+                persistAccount(client.accountUsername);
             }
             if (typeof msg.equippedTitle === "string" && msg.equippedTitle.trim()) {
                 client.state.equippedTitle = msg.equippedTitle.trim().slice(0, 50);
@@ -990,7 +992,7 @@ wss.on("connection", (ws) => {
                 if (acc.bestTime === null || typeof acc.bestTime !== "number" || winTimeNum < acc.bestTime) {
                     acc.bestTime = winTimeNum;
                 }
-                saveJsonFile(ACCOUNTS_FILE, accountsDb);
+                persistAccount(client.accountUsername);
                 winnerAccountPublic = getPublicAccountData(acc);
             }
 
@@ -998,7 +1000,7 @@ wss.on("connection", (ws) => {
                 if (other.id !== client.id && other.accountUsername && accountsDb[other.accountUsername]) {
                     const otherAcc = accountsDb[other.accountUsername];
                     otherAcc.rounds = (Number(otherAcc.rounds) || 0) + 1;
-                    saveJsonFile(ACCOUNTS_FILE, accountsDb);
+                    persistAccount(other.accountUsername);
                 }
             }
 
@@ -1042,6 +1044,53 @@ wss.on("connection", (ws) => {
     });
 });
 
-server.listen(PORT, () => {
-    console.log(`Servidor corriendo en http://localhost:${PORT}`);
-});
+async function startServer() {
+    const initial = await db.loadInitialState();
+    accountsDb = initial.accountsDb;
+    nequiOrdersDb = initial.nequiOrdersDb;
+    approvedMapsDb = initial.approvedMapsDb;
+    pendingMapsDb = initial.pendingMapsDb;
+
+    // Si Supabase aún está vacío pero existen JSON locales con datos, los migra una vez
+    if (Object.keys(accountsDb).length === 0) {
+        const localAccounts = loadJsonFile(ACCOUNTS_FILE, {});
+        for (const [uname, accObj] of Object.entries(localAccounts)) {
+            accountsDb[uname] = accObj;
+            await db.saveAccount(uname, accObj);
+        }
+    }
+
+    if (Object.keys(nequiOrdersDb).length === 0) {
+        const localOrders = loadJsonFile(NEQUI_ORDERS_FILE, {});
+        for (const [orderKey, orderObj] of Object.entries(localOrders)) {
+            nequiOrdersDb[orderKey] = orderObj;
+            await db.saveNequiOrder(orderKey, orderObj);
+        }
+    }
+
+    if (approvedMapsDb.length === 0) {
+        const localApproved = loadJsonFile(APPROVED_MAPS_FILE, []);
+        if (Array.isArray(localApproved) && localApproved.length > 0) {
+            approvedMapsDb = localApproved;
+            await db.syncApprovedMaps(approvedMapsDb);
+        }
+    }
+
+    if (pendingMapsDb.size === 0) {
+        const localPending = loadJsonFile(PENDING_MAPS_FILE, []);
+        if (Array.isArray(localPending)) {
+            for (const item of localPending) {
+                if (item && item.id) {
+                    pendingMapsDb.set(String(item.id), item);
+                    await db.upsertPendingMap(item);
+                }
+            }
+        }
+    }
+
+    server.listen(PORT, () => {
+        console.log(`Servidor corriendo en http://localhost:${PORT}`);
+    });
+}
+
+startServer();
