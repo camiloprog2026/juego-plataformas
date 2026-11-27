@@ -4871,6 +4871,85 @@ requestAnimationFrame(loop);
     let t = 0;
     let lastTs = performance.now();
 
+    function drawLoginDog(dogX, dogY, furColor, timeSec) {
+        const wag = Math.sin(timeSec * 10) * 4;
+        const step = Math.sin(timeSec * 8) * 2.5;
+
+        lctx.save();
+        lctx.translate(dogX, dogY);
+
+        // Cola
+        lctx.strokeStyle = furColor;
+        lctx.lineWidth = 5;
+        lctx.lineCap = "round";
+        lctx.beginPath();
+        lctx.moveTo(-13, 3);
+        lctx.quadraticCurveTo(-22, -6 + wag, -25, -14 + wag * 0.6);
+        lctx.stroke();
+
+        // Patitas traseras y delanteras (con patitas blancas como en el juego)
+        lctx.fillStyle = furColor;
+        lctx.fillRect(-11, 7, 6, 7);
+        lctx.fillRect(5, 7, 6, 7);
+
+        lctx.fillStyle = "#f8fafc";
+        lctx.beginPath();
+        lctx.roundRect(-12.5, 11 + step * 0.2, 8.5, 4.5, 2);
+        lctx.roundRect(3.5, 11 - step * 0.2, 8.5, 4.5, 2);
+        lctx.fill();
+
+        // Cuerpo
+        lctx.fillStyle = furColor;
+        lctx.beginPath();
+        lctx.roundRect(-14, -2, 27, 12, 6);
+        lctx.fill();
+
+        // Collar rojo
+        lctx.strokeStyle = "#ef4444";
+        lctx.lineWidth = 3;
+        lctx.beginPath();
+        lctx.moveTo(8, -1.5);
+        lctx.lineTo(8, 9.5);
+        lctx.stroke();
+
+        // Cabeza
+        lctx.fillStyle = furColor;
+        lctx.beginPath();
+        lctx.arc(11, -6.5, 9.5, 0, Math.PI * 2);
+        lctx.fill();
+
+        // Hocico crema
+        lctx.fillStyle = "#fef3c7";
+        lctx.beginPath();
+        lctx.ellipse(18.5, -4.5, 6, 4.2, 0, 0, Math.PI * 2);
+        lctx.fill();
+
+        // Nariz
+        lctx.fillStyle = "#1e293b";
+        lctx.beginPath();
+        lctx.ellipse(23.5, -5.5, 2.5, 2, 0, 0, Math.PI * 2);
+        lctx.fill();
+
+        // Oreja
+        lctx.fillStyle = furColor;
+        lctx.beginPath();
+        lctx.ellipse(6.5, -4, 4, 6.8, 0.35, 0, Math.PI * 2);
+        lctx.fill();
+
+        // Ojo con brillo
+        lctx.fillStyle = "#0f172a";
+        lctx.beginPath();
+        lctx.arc(13.5, -8.5, 3, 0, Math.PI * 2);
+        lctx.fill();
+
+        lctx.fillStyle = "#ffffff";
+        lctx.beginPath();
+        lctx.arc(14.5, -9.6, 1.1, 0, Math.PI * 2);
+        lctx.fill();
+
+        lctx.restore();
+    }
+
     function drawLoginFrame(now) {
         const dt = Math.min((now - lastTs) / 1000, 0.05);
         lastTs = now;
@@ -4883,17 +4962,20 @@ requestAnimationFrame(loop);
             const h = loginCanvas.height;
             const groundY = h - 96;
 
+            // Cielo
             const skyGrad = lctx.createLinearGradient(0, 0, 0, groundY);
             skyGrad.addColorStop(0, "#5bb5e5");
             skyGrad.addColorStop(1, "#bfe8fa");
             lctx.fillStyle = skyGrad;
             lctx.fillRect(0, 0, w, groundY);
 
+            // Sol
             lctx.fillStyle = "#fde047";
             lctx.beginPath();
             lctx.arc(w - 130, 92, 34, 0, Math.PI * 2);
             lctx.fill();
 
+            // Nubes
             lctx.fillStyle = "rgba(255, 255, 255, 0.88)";
             const clouds = [
                 { baseX: 360, y: 85, s: 1.0, speed: 14 },
@@ -4909,6 +4991,7 @@ requestAnimationFrame(loop);
                 lctx.fill();
             }
 
+            // Colinas
             lctx.fillStyle = "#56ab54";
             lctx.beginPath();
             lctx.moveTo(0, groundY);
@@ -4917,11 +5000,13 @@ requestAnimationFrame(loop);
             lctx.closePath();
             lctx.fill();
 
+            // Césped
             lctx.fillStyle = "#3d8b37";
             lctx.fillRect(0, groundY, w, h - groundY);
             lctx.fillStyle = "#52b748";
             lctx.fillRect(0, groundY, w, 10);
 
+            // Pelota
             const ballRadius = 24;
             const ballX = 565 + Math.sin(t * 1.4) * 115;
             const ballY = groundY - ballRadius;
@@ -4944,41 +5029,11 @@ requestAnimationFrame(loop);
             lctx.fill();
             lctx.restore();
 
+            // Perrito detallado encima de la pelota
             const fur = (typeof profile !== "undefined" && profile.color) ? profile.color : "#b46535";
-            const dogX = ballX;
-            const dogY = ballY - ballRadius - 12 + Math.abs(Math.sin(t * 5.6)) * -3;
-
-            lctx.save();
-            lctx.translate(dogX, dogY);
-
-            lctx.strokeStyle = fur;
-            lctx.lineWidth = 4;
-            lctx.lineCap = "round";
-            lctx.beginPath();
-            lctx.moveTo(-12, 2);
-            lctx.quadraticCurveTo(-20, -6 + Math.sin(t * 10) * 4, -22, -13);
-            lctx.stroke();
-
-            lctx.fillStyle = fur;
-            lctx.beginPath();
-            lctx.roundRect(-12, -4, 24, 13, 6);
-            lctx.fill();
-
-            lctx.beginPath();
-            lctx.arc(10, -7, 9, 0, Math.PI * 2);
-            lctx.fill();
-
-            lctx.fillStyle = fur;
-            lctx.beginPath();
-            lctx.ellipse(6, -5, 4, 7, 0.35, 0, Math.PI * 2);
-            lctx.fill();
-
-            lctx.fillStyle = "#0f172a";
-            lctx.beginPath();
-            lctx.arc(13, -8.5, 2.2, 0, Math.PI * 2);
-            lctx.fill();
-
-            lctx.restore();
+            const dogX = ballX - 4;
+            const dogY = ballY - ballRadius - 14 + Math.sin(t * 5.6) * 1.5;
+            drawLoginDog(dogX, dogY, fur, t);
         }
 
         requestAnimationFrame(drawLoginFrame);
