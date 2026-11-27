@@ -3950,7 +3950,7 @@ function stepRunner(runner, controls, dt) {
     }
 
     if (controls.jumpPressed) {
-        runner.jumpBufferTimer = 0.12;
+        runner.jumpBufferTimer = 0.14;
     } else {
         runner.jumpBufferTimer = Math.max(0, runner.jumpBufferTimer - dt);
     }
@@ -4033,18 +4033,18 @@ function stepRunner(runner, controls, dt) {
     if (runner.touchingWall === 0 && !runner.onGround) {
         for (const block of allColliders) {
             const verticalOverlap =
-                runner.y + runner.height > block.y + 3 && runner.y < block.y + block.height - 3;
+                runner.y + runner.height > block.y + 2 && runner.y < block.y + block.height - 2;
             if (!verticalOverlap) continue;
 
             const spec = getBlockMaterialSpec(block);
 
-            if (Math.abs((runner.x + runner.width) - block.x) <= 6) {
+            if (Math.abs((runner.x + runner.width) - block.x) <= 10) {
                 runner.touchingWall = 1;
                 runner.wallMaterial = spec.id;
                 runner.wallBlockSpec = spec;
                 break;
             }
-            if (Math.abs(runner.x - (block.x + block.width)) <= 6) {
+            if (Math.abs(runner.x - (block.x + block.width)) <= 10) {
                 runner.touchingWall = -1;
                 runner.wallMaterial = spec.id;
                 runner.wallBlockSpec = spec;
@@ -4059,7 +4059,7 @@ function stepRunner(runner, controls, dt) {
 
     if (!runner.onGround && runner.touchingWall !== 0 && !isIceWallNoClimb) {
         runner.lastWallSide = runner.touchingWall;
-        runner.wallCoyoteTimer = 0.14;
+        runner.wallCoyoteTimer = 0.35;
         runner.wallTouchReady = true;
     } else if (runner.touchingWall === 0 && runner.wallCoyoteTimer === 0) {
         runner.wallTouchReady = false;
@@ -4078,11 +4078,13 @@ function stepRunner(runner, controls, dt) {
         (runner.touchingWall !== 0 || runner.wallCoyoteTimer > 0) &&
         controls.dir === -activeWallSide;
 
+    // Evita que pulsar "arriba" dispare una subida rápida automática en chocolate
     runner.isClimbing =
         !runner.onGround &&
         !isIceWallNoClimb &&
         runner.touchingWall !== 0 &&
-        (runner.vy >= -10 || holdingIntoWall || isChocolateWall);
+        runner.vy > 0 &&
+        (holdingIntoWall || isChocolateWall);
 
     if (runner.jumpBufferTimer > 0 && runner.coyoteTimer > 0) {
         runner.vy = -runner.jumpForce;
@@ -4114,18 +4116,19 @@ function stepRunner(runner, controls, dt) {
         wallSpec.canWallJump !== false &&
         activeWallSide !== 0 &&
         (runner.wallTouchReady || runner.wallCoyoteTimer > 0) &&
-        (pushingAwayFromWall || runner.touchingWall !== 0) &&
+        runner.vy >= -20 &&
         (runner.wallJumpCooldown || 0) <= 0
     ) {
-        const kickDir = pushingAwayFromWall ? -activeWallSide : -activeWallSide;
-        const jumpVy = (wallSpec.wallJumpVy || 455) * breadInertiaMult;
-        const jumpVx = Math.max(wallSpec.wallJumpVx || 145, 165);
+        const kickDir = controls.dir !== 0 ? controls.dir : -activeWallSide;
+        const jumpVy = isChocolateWall ? 430 : (wallSpec.wallJumpVy || 455) * breadInertiaMult;
+        const jumpVx = pushingAwayFromWall || kickDir === -activeWallSide ? 210 : 165;
 
         runner.vy = -jumpVy;
         runner.vx = kickDir * jumpVx;
         runner.facing = kickDir;
-        runner.wallJumpLock = 0.085;
-        runner.wallJumpCooldown = 0.07;
+        runner.x += kickDir * 4;
+        runner.wallJumpLock = 0.12;
+        runner.wallJumpCooldown = 0.08;
         runner.wallTouchReady = false;
         runner.wallCoyoteTimer = 0;
         runner.jumpBufferTimer = 0;
@@ -4154,8 +4157,8 @@ function stepRunner(runner, controls, dt) {
         wallSpec.wallStick;
 
     if (isChocolateWall && !runner.onGround && runner.touchingWall !== 0 && runner.vy > 0) {
-        const chocSlide = holdingIntoWall ? (wallSpec.wallSlideMaxSpeed || 22) : 68;
-        runner.vy = Math.min(runner.vy + runner.gravity * 0.22 * dt, chocSlide);
+        const chocSlide = holdingIntoWall ? (wallSpec.wallSlideMaxSpeed || 22) : 78;
+        runner.vy = Math.min(runner.vy + runner.gravity * 0.25 * dt, chocSlide);
     } else {
         const gravMult = touchingClimbableWall && runner.vy > 0 ? (wallSpec.wallGravityMult || 0.58) : 1.0;
         runner.vy += runner.gravity * gravMult * dt;
