@@ -970,7 +970,7 @@ function ensureEditorBarUi() {
     const statusSpan = document.createElement("span");
     statusSpan.id = "mapStudioStatus";
     statusSpan.style.cssText = "color:#94a3b8;font-size:11px;";
-    statusSpan.textContent = "Escala pegado a la pared con W / ↑. Materiales: Madera, Hueso 🦴, Chocolate 🍫, Hielo 🧊, Resorte 🐾 y Lava 🔥.";
+    statusSpan.textContent = "Escala por secuencia en pared (A/D o ←/→ + W/↑/Espacio). Materiales: Madera, Hueso 🦴, Chocolate 🍫, Hielo 🧊, Resorte 🐾 y Lava 🔥.";
 
     topRow.appendChild(leftGroup);
     topRow.appendChild(statusSpan);
@@ -1404,7 +1404,7 @@ function setEditorMode(enabled) {
     updateStudioStatus(
         editorActive
             ? "Editor activo: arrastra para crear bloques/zonas o clic para ubicar Inicio/Pan/Casita."
-            : "Escala pegado a la pared con W / ↑. Materiales: Madera, Hueso 🦴, Chocolate 🍫, Hielo 🧊, Resorte 🐾 y Lava 🔥."
+            : "Escala por secuencia en pared (A/D o ←/→ + W/↑/Espacio). Materiales: Madera, Hueso 🦴, Chocolate 🍫, Hielo 🧊, Resorte 🐾 y Lava 🔥."
     );
 }
 
@@ -3129,6 +3129,8 @@ function createRunner(name, color, hat, speed) {
         jumpForce: 520,
         climbSpeed: 165,
         wallJumpLock: 0,
+        lastWallSide: 0,
+        wallCoyoteTimer: 0,
         coyoteTimer: 0,
         jumpBufferTimer: 0,
         maxStamina: 100,
@@ -3381,6 +3383,8 @@ function respawnPlayer(reason = "¡Golpe en zona de peligro! Volviste al inicio.
     player.vx = 0;
     player.vy = 0;
     player.wallJumpLock = 0;
+    player.lastWallSide = 0;
+    player.wallCoyoteTimer = 0;
     player.coyoteTimer = 0;
     player.jumpBufferTimer = 0;
     player.onGround = false;
@@ -3418,6 +3422,8 @@ function applyWorldData(mapData, customMessage = null) {
     player.vx = 0;
     player.vy = 0;
     player.wallJumpLock = 0;
+    player.lastWallSide = 0;
+    player.wallCoyoteTimer = 0;
     player.coyoteTimer = 0;
     player.jumpBufferTimer = 0;
     player.onGround = false;
@@ -3768,20 +3774,17 @@ try {
 
 setInterval(sendPlayerState, 50);
 
-// Controles estilo Transformice:
-// - A/D o Flechas izq/der: moverse y pegarse a paredes
-// - W o Flecha arriba (mientras estás pegado a una pared): trepar hacia arriba (y si se pulsa estando en el aire sin pared o con Espacio, salta)
-// - Shift o E: trepar pegado a la pared
+// Controles de escalada por secuencia (sin mantener W o Flecha arriba para trepar):
+// - Derecha / Izquierda: A/D o Flechas ←/→
+// - Saltar / Impulso de escalada: W, Flecha arriba o Espacio (al pulsar)
 const keys = {
     left: false,
     right: false,
     up: false,
-    spaceJump: false,
-    climbExtra: false
+    spaceJump: false
 };
 
 let jumpJustPressed = false;
-let climbUpPulseTimer = 0;
 
 function isTypingInInput() {
     const active = document.activeElement;
@@ -3798,12 +3801,7 @@ window.addEventListener("keydown", (e) => {
 
     if (e.key === "ArrowUp" || key === "w") {
         if (!keys.up && !e.repeat) {
-            // Si no está pegado a la pared, cuenta como salto; si está pegado, da impulso de escalada estilo Transformice
-            if (player.touchingWall === 0) {
-                jumpJustPressed = true;
-            } else {
-                climbUpPulseTimer = 0.14;
-            }
+            jumpJustPressed = true;
         }
         keys.up = true;
     }
@@ -3814,8 +3812,6 @@ window.addEventListener("keydown", (e) => {
         }
         keys.spaceJump = true;
     }
-
-    if (e.key === "Shift" || key === "e") keys.climbExtra = true;
 
     if (key === "q" && !e.repeat && !editorActive) {
         placeGuidePlank(
@@ -3835,7 +3831,6 @@ window.addEventListener("keyup", (e) => {
     if (e.key === "ArrowRight" || key === "d") keys.right = false;
     if (e.key === "ArrowUp" || key === "w") keys.up = false;
     if (e.code === "Space") keys.spaceJump = false;
-    if (e.key === "Shift" || key === "e") keys.climbExtra = false;
 });
 
 function overlaps(a, b) {
@@ -3850,10 +3845,6 @@ function overlaps(a, b) {
 function stepRunner(runner, controls, dt) {
     if (!canvas) return;
 
-    if (climbUpPulseTimer > 0) {
-        climbUpPulseTimer = Math.max(0, climbUpPulseTimer - dt);
-    }
-
     if (runner.onGround) {
         runner.coyoteTimer = 0.1;
     } else {
@@ -3861,13 +3852,23 @@ function stepRunner(runner, controls, dt) {
     }
 
     if (controls.jumpPressed) {
-        runner.jumpBufferTimer = 0.12;
+        runner.jumpBufferTimer = 0.14;
     } else {
         runner.jumpBufferTimer = Math.max(0, runner.jumpBufferTimer - dt);
     }
 
     if (runner.wallJumpLock > 0) {
         runner.wallJumpLock = Math.max(0, runner.wallJumpLock - dt);
+    }
+
+    if (runner.touchingWall !== 0) {
+        runner.lastWallSide = runner.touchingWall;
+        runner.wallCoyoteTimer = 0.12;
+    } else {
+        runner.wallCoyoteTimer = Math.max(0, (runner.wallCoyoteTimer || 0) - dt);
+        if (runner.wallCoyoteTimer === 0) {
+            runner.lastWallSide = 0;
+        }
     }
 
     const matInfo = MAP_MATERIALS[runner.contactMaterial] || MAP_MATERIALS.wood;
@@ -3921,24 +3922,19 @@ function stepRunner(runner, controls, dt) {
         }
     }
 
-    // Escalada estilo Transformice: solo trepa si está pegado a la pared (touchingWall !== 0)
-    // y presiona W / Flecha arriba (controls.climbUp) o Shift/E (controls.climbExtra)
-    const wantsClimb = Boolean(controls.climbUp || climbUpPulseTimer > 0 || controls.climbExtra);
-    runner.isClimbing =
-        runner.wallJumpLock === 0 &&
-        runner.touchingWall !== 0 &&
-        wantsClimb &&
-        (currentMode.infiniteStamina || runner.stamina > 0);
+    runner.isClimbing = false;
 
-    let jumpedThisStep = false;
+    const activeWallSide = runner.touchingWall !== 0 ? runner.touchingWall : (runner.lastWallSide || 0);
+    const pushingAwayFromWall =
+        (activeWallSide === 1 && controls.dir === -1) ||
+        (activeWallSide === -1 && controls.dir === 1);
 
-    if (runner.jumpBufferTimer > 0 && runner.coyoteTimer > 0 && !runner.isClimbing) {
+    if (runner.jumpBufferTimer > 0 && runner.coyoteTimer > 0) {
         runner.vy = -runner.jumpForce;
         runner.onGround = false;
         runner.standingPlatform = null;
         runner.coyoteTimer = 0;
         runner.jumpBufferTimer = 0;
-        jumpedThisStep = true;
         spawnParticles(
             runner.x + runner.width / 2,
             runner.y + runner.height,
@@ -3954,23 +3950,27 @@ function stepRunner(runner, controls, dt) {
             }
         );
     } else if (
-        !jumpedThisStep &&
-        controls.jumpPressed &&
-        runner.touchingWall !== 0 &&
+        runner.jumpBufferTimer > 0 &&
         !runner.onGround &&
-        !controls.climbUp
+        activeWallSide !== 0 &&
+        (pushingAwayFromWall || runner.touchingWall !== 0)
     ) {
         const wallMat = MAP_MATERIALS[runner.contactMaterial] || MAP_MATERIALS.wood;
-        const wallJumpMult = wallMat.id === "chocolate" ? 0.72 : 0.95;
+        const wallJumpMult = wallMat.id === "chocolate" ? 0.88 : 1.02;
+        const kickDir = -activeWallSide;
+
         runner.vy = -runner.jumpForce * wallJumpMult;
-        runner.vx = -runner.touchingWall * runner.speed * (wallMat.id === "chocolate" ? 0.85 : 1.1);
-        runner.facing = -runner.touchingWall;
-        runner.wallJumpLock = 0.14;
-        runner.isClimbing = false;
+        runner.vx = kickDir * runner.speed * 1.05;
+        runner.facing = kickDir;
+        runner.wallJumpLock = 0.09;
+        runner.touchingWall = 0;
+        runner.lastWallSide = 0;
+        runner.wallCoyoteTimer = 0;
         runner.standingPlatform = null;
         runner.jumpBufferTimer = 0;
+
         spawnParticles(
-            runner.x + (runner.facing === 1 ? 0 : runner.width),
+            activeWallSide === 1 ? runner.x + runner.width : runner.x,
             runner.y + runner.height / 2,
             10,
             {
@@ -3979,62 +3979,13 @@ function stepRunner(runner, controls, dt) {
                 maxSpeed: 150,
                 life: 0.32,
                 gravity: 260,
-                baseAngle: runner.facing === 1 ? 0 : Math.PI,
-                spreadAngle: Math.PI * 0.8
+                baseAngle: kickDir === 1 ? -0.4 : Math.PI + 0.4,
+                spreadAngle: Math.PI * 0.7
             }
         );
     }
 
-    if (runner.isClimbing) {
-        const wallMat = MAP_MATERIALS[runner.contactMaterial] || MAP_MATERIALS.wood;
-        const climbMult = wallMat.climbSpeedMult || 1;
-        const drainMult = wallMat.staminaDrainMult || 1;
-        const pulseBoost = climbUpPulseTimer > 0 ? 1.25 : 1;
-
-        runner.vy = -runner.climbSpeed * climbMult * pulseBoost;
-        if (!currentMode.infiniteStamina) {
-            runner.stamina = Math.max(0, runner.stamina - 42 * drainMult * dt);
-        }
-    } else {
-        runner.vy += runner.gravity * dt;
-    }
-
-    const wallEdgeX =
-        runner.touchingWall === 1 ? runner.x + runner.width : runner.x;
-    const wallContactY = runner.y + runner.height * 0.65;
-
-    if (runner.isClimbing && Math.random() < 45 * dt) {
-        const isChoc = runner.contactMaterial === "chocolate";
-        spawnParticles(wallEdgeX, wallContactY, 1, {
-            color: isChoc ? "#78350f" : currentMode.infiniteStamina ? "#4cc9f0" : "#f4a261",
-            minSpeed: 20,
-            maxSpeed: 75,
-            minSize: 2,
-            maxSize: 4,
-            life: 0.22,
-            gravity: 180,
-            baseAngle: runner.touchingWall === 1 ? Math.PI : 0,
-            spreadAngle: Math.PI * 0.6
-        });
-    } else if (
-        runner.touchingWall !== 0 &&
-        !runner.onGround &&
-        !currentMode.infiniteStamina &&
-        runner.stamina < 30 &&
-        Math.random() < 35 * dt
-    ) {
-        spawnParticles(wallEdgeX, wallContactY, 1, {
-            color: "#ef476f",
-            minSpeed: 25,
-            maxSpeed: 85,
-            minSize: 2,
-            maxSize: 4,
-            life: 0.2,
-            gravity: 240,
-            baseAngle: runner.touchingWall === 1 ? Math.PI : 0,
-            spreadAngle: Math.PI * 0.5
-        });
-    }
+    runner.vy += runner.gravity * dt;
 
     runner.y += runner.vy * dt;
     runner.onGround = false;
@@ -4248,9 +4199,7 @@ function update(dt) {
         player,
         {
             dir: playerDir,
-            jumpPressed: jumpJustPressed,
-            climbUp: keys.up,
-            climbExtra: keys.climbExtra
+            jumpPressed: jumpJustPressed
         },
         dt
     );
