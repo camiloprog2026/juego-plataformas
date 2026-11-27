@@ -149,6 +149,11 @@ const SHOP_CATALOG = [
     }
 ];
 
+// Propiedades de materiales inspiradas en transformice:
+// - chocolate: se adhiere a la pared, desliza lento y permite wall-jump escalonado entre muros
+// - wood: permite seguir avanzando / deslizando sin quedar trabado al chocar
+// - bone: buen agarre y respuesta limpia
+// - ice: baja fricción, resbaladizo
 const MAP_MATERIALS = {
     wood: {
         id: "wood",
@@ -156,9 +161,12 @@ const MAP_MATERIALS = {
         category: "solid",
         defaultW: 80,
         defaultH: 20,
-        climbSpeedMult: 1,
-        staminaDrainMult: 1,
-        friction: 1
+        wallStick: false,
+        wallSlideMaxSpeed: 190,
+        wallGravityMult: 0.62,
+        wallJumpHMult: 1.05,
+        wallJumpVMult: 0.96,
+        friction: 0.92
     },
     bone: {
         id: "bone",
@@ -166,8 +174,11 @@ const MAP_MATERIALS = {
         category: "solid",
         defaultW: 90,
         defaultH: 20,
-        climbSpeedMult: 1.05,
-        staminaDrainMult: 0.9,
+        wallStick: true,
+        wallSlideMaxSpeed: 120,
+        wallGravityMult: 0.42,
+        wallJumpHMult: 1.15,
+        wallJumpVMult: 1.02,
         friction: 1
     },
     chocolate: {
@@ -176,9 +187,12 @@ const MAP_MATERIALS = {
         category: "solid",
         defaultW: 80,
         defaultH: 22,
-        climbSpeedMult: 0.52,
-        staminaDrainMult: 2.35,
-        friction: 0.95
+        wallStick: true,
+        wallSlideMaxSpeed: 72,
+        wallGravityMult: 0.28,
+        wallJumpHMult: 1.25,
+        wallJumpVMult: 1.06,
+        friction: 0.96
     },
     ice: {
         id: "ice",
@@ -186,8 +200,11 @@ const MAP_MATERIALS = {
         category: "solid",
         defaultW: 80,
         defaultH: 18,
-        climbSpeedMult: 0.7,
-        staminaDrainMult: 1.4,
+        wallStick: false,
+        wallSlideMaxSpeed: 240,
+        wallGravityMult: 0.78,
+        wallJumpHMult: 1.1,
+        wallJumpVMult: 0.98,
         friction: 0.14
     },
     bounce: {
@@ -970,7 +987,7 @@ function ensureEditorBarUi() {
     const statusSpan = document.createElement("span");
     statusSpan.id = "mapStudioStatus";
     statusSpan.style.cssText = "color:#94a3b8;font-size:11px;";
-    statusSpan.textContent = "Escala por secuencia en pared (A/D o ←/→ + W/↑/Espacio). Materiales: Madera, Hueso 🦴, Chocolate 🍫, Hielo 🧊, Resorte 🐾 y Lava 🔥.";
+    statusSpan.textContent = "Chocolate 🍫: se pega y escala alternando lados (←/→ + ↑/W/Espacio). Madera: avanza y cae suave.";
 
     topRow.appendChild(leftGroup);
     topRow.appendChild(statusSpan);
@@ -1404,7 +1421,7 @@ function setEditorMode(enabled) {
     updateStudioStatus(
         editorActive
             ? "Editor activo: arrastra para crear bloques/zonas o clic para ubicar Inicio/Pan/Casita."
-            : "Escala por secuencia en pared (A/D o ←/→ + W/↑/Espacio). Materiales: Madera, Hueso 🦴, Chocolate 🍫, Hielo 🧊, Resorte 🐾 y Lava 🔥."
+            : "Chocolate 🍫: se pega y escala alternando lados (←/→ + ↑/W/Espacio). Madera: avanza y cae suave."
     );
 }
 
@@ -3138,6 +3155,7 @@ function createRunner(name, color, hat, speed) {
         onGround: false,
         standingPlatform: null,
         touchingWall: 0,
+        wallMaterial: "wood",
         contactMaterial: "wood",
         isClimbing: false,
         hasGem: false,
@@ -3390,6 +3408,7 @@ function respawnPlayer(reason = "¡Golpe en zona de peligro! Volviste al inicio.
     player.onGround = false;
     player.standingPlatform = null;
     player.touchingWall = 0;
+    player.wallMaterial = "wood";
     player.isClimbing = false;
     player.hasGem = false;
     player.stamina = player.maxStamina;
@@ -3429,6 +3448,7 @@ function applyWorldData(mapData, customMessage = null) {
     player.onGround = false;
     player.standingPlatform = null;
     player.touchingWall = 0;
+    player.wallMaterial = "wood";
     player.isClimbing = false;
     player.hasGem = false;
     player.stamina = player.maxStamina;
@@ -3774,9 +3794,6 @@ try {
 
 setInterval(sendPlayerState, 50);
 
-// Controles de escalada por secuencia (sin mantener W o Flecha arriba para trepar):
-// - Derecha / Izquierda: A/D o Flechas ←/→
-// - Saltar / Impulso de escalada: W, Flecha arriba o Espacio (al pulsar)
 const keys = {
     left: false,
     right: false,
@@ -3863,7 +3880,7 @@ function stepRunner(runner, controls, dt) {
 
     if (runner.touchingWall !== 0) {
         runner.lastWallSide = runner.touchingWall;
-        runner.wallCoyoteTimer = 0.12;
+        runner.wallCoyoteTimer = 0.16;
     } else {
         runner.wallCoyoteTimer = Math.max(0, (runner.wallCoyoteTimer || 0) - dt);
         if (runner.wallCoyoteTimer === 0) {
@@ -3871,16 +3888,23 @@ function stepRunner(runner, controls, dt) {
         }
     }
 
-    const matInfo = MAP_MATERIALS[runner.contactMaterial] || MAP_MATERIALS.wood;
-    const isIceSlide = runner.onGround && matInfo.id === "ice" && controls.dir === 0 && runner.wallJumpLock === 0;
+    const groundMat = MAP_MATERIALS[runner.contactMaterial] || MAP_MATERIALS.wood;
+    const isIceSlide = runner.onGround && groundMat.id === "ice" && controls.dir === 0 && runner.wallJumpLock === 0;
 
     if (runner.wallJumpLock === 0) {
         if (isIceSlide) {
             runner.vx *= Math.pow(0.18, dt);
             if (Math.abs(runner.vx) < 4) runner.vx = 0;
-        } else if (runner.onGround && matInfo.id === "ice") {
+        } else if (runner.onGround && groundMat.id === "ice") {
             const targetVx = controls.dir * runner.speed;
             runner.vx += (targetVx - runner.vx) * Math.min(1, 6.5 * dt);
+        } else if (runner.touchingWall !== 0 && !runner.onGround) {
+            // Al tocar pared:
+            // - Si es madera/hielo, permite seguir empujando/moviéndose suavemente para no quedar clavado
+            // - Si es chocolate/hueso, conserva dirección de entrada para saltar/cruzar
+            if (controls.dir !== 0) {
+                runner.vx = controls.dir * runner.speed * 0.75;
+            }
         } else {
             runner.vx = controls.dir * runner.speed;
         }
@@ -3897,37 +3921,64 @@ function stepRunner(runner, controls, dt) {
 
     if (runner.x < 0) {
         runner.x = 0;
-        runner.vx = 0;
+        runner.touchingWall = -1;
+        runner.wallMaterial = "wood";
+        if (runner.vx < 0) runner.vx = 0;
     }
     if (runner.x + runner.width > canvas.width) {
         runner.x = canvas.width - runner.width;
-        runner.vx = 0;
+        runner.touchingWall = 1;
+        runner.wallMaterial = "wood";
+        if (runner.vx > 0) runner.vx = 0;
     }
 
     for (const block of allColliders) {
         if (overlaps(runner, block)) {
-            runner.contactMaterial = block.material || "wood";
+            const bMat = block.material || "wood";
+            runner.wallMaterial = bMat;
+            runner.contactMaterial = bMat;
             if (
                 runner.vx > 0 ||
                 (runner.vx === 0 && runner.x + runner.width - block.x < block.x + block.width - runner.x)
             ) {
                 runner.x = block.x - runner.width;
                 runner.touchingWall = 1;
-                runner.vx = 0;
+                if (runner.vx > 0) runner.vx = 0;
             } else {
                 runner.x = block.x + block.width;
                 runner.touchingWall = -1;
-                runner.vx = 0;
+                if (runner.vx < 0) runner.vx = 0;
             }
         }
     }
 
-    runner.isClimbing = false;
+    const wallInfo = MAP_MATERIALS[runner.wallMaterial] || MAP_MATERIALS.wood;
+    const isWallSliding =
+        !runner.onGround &&
+        runner.touchingWall !== 0 &&
+        wallInfo.wallStick &&
+        runner.vy > 0;
+
+    runner.isClimbing = isWallSliding;
 
     const activeWallSide = runner.touchingWall !== 0 ? runner.touchingWall : (runner.lastWallSide || 0);
     const pushingAwayFromWall =
         (activeWallSide === 1 && controls.dir === -1) ||
         (activeWallSide === -1 && controls.dir === 1);
+
+    // En chocolate (o hueso con pared activa), saltar mientras estás en el muro o alternando lado
+    // impulsa hacia el lado contrario estilo Transformice para escalar/cruzar de un lado al otro.
+    const canChocolateWallJump =
+        wallInfo.id === "chocolate" &&
+        !runner.onGround &&
+        activeWallSide !== 0 &&
+        (pushingAwayFromWall || runner.touchingWall !== 0);
+
+    const canStandardWallJump =
+        wallInfo.id !== "chocolate" &&
+        !runner.onGround &&
+        activeWallSide !== 0 &&
+        pushingAwayFromWall;
 
     if (runner.jumpBufferTimer > 0 && runner.coyoteTimer > 0) {
         runner.vy = -runner.jumpForce;
@@ -3940,7 +3991,7 @@ function stepRunner(runner, controls, dt) {
             runner.y + runner.height,
             8,
             {
-                color: matInfo.id === "ice" ? "#bae6fd" : "#cbd5e1",
+                color: groundMat.id === "ice" ? "#bae6fd" : "#cbd5e1",
                 minSpeed: 35,
                 maxSpeed: 120,
                 life: 0.28,
@@ -3951,21 +4002,16 @@ function stepRunner(runner, controls, dt) {
         );
     } else if (
         runner.jumpBufferTimer > 0 &&
-        !runner.onGround &&
-        activeWallSide !== 0 &&
-        pushingAwayFromWall
+        (canChocolateWallJump || canStandardWallJump)
     ) {
-        // Secuencia estricta en pared:
-        // - Pared a la derecha (activeWallSide === 1): requiere Izquierda (←/A) + Arriba (↑/W/Espacio)
-        // - Pared a la izquierda (activeWallSide === -1): requiere Derecha (→/D) + Arriba (↑/W/Espacio)
-        const wallMat = MAP_MATERIALS[runner.contactMaterial] || MAP_MATERIALS.wood;
-        const wallJumpMult = wallMat.id === "chocolate" ? 0.88 : 1.02;
         const kickDir = -activeWallSide;
+        const hMult = wallInfo.wallJumpHMult || 1.15;
+        const vMult = wallInfo.wallJumpVMult || 1.0;
 
-        runner.vy = -runner.jumpForce * wallJumpMult;
-        runner.vx = kickDir * runner.speed * 1.05;
+        runner.vy = -runner.jumpForce * vMult;
+        runner.vx = kickDir * runner.speed * hMult;
         runner.facing = kickDir;
-        runner.wallJumpLock = 0.09;
+        runner.wallJumpLock = wallInfo.id === "chocolate" ? 0.12 : 0.09;
         runner.touchingWall = 0;
         runner.lastWallSide = 0;
         runner.wallCoyoteTimer = 0;
@@ -3977,7 +4023,7 @@ function stepRunner(runner, controls, dt) {
             runner.y + runner.height / 2,
             10,
             {
-                color: wallMat.id === "chocolate" ? "#78350f" : "#4cc9f0",
+                color: wallInfo.id === "chocolate" ? "#78350f" : "#4cc9f0",
                 minSpeed: 50,
                 maxSpeed: 150,
                 life: 0.32,
@@ -3988,7 +4034,22 @@ function stepRunner(runner, controls, dt) {
         );
     }
 
-    runner.vy += runner.gravity * dt;
+    // Gravedad y caída gradual según el elemento:
+    // - Chocolate: cae muy despacio (pegado/deslizando suave)
+    // - Madera al tocar lateral: cae gradualmente sin frenar del todo el paso
+    const effectiveGravity =
+        !runner.onGround && runner.touchingWall !== 0
+            ? runner.gravity * (wallInfo.wallGravityMult || 0.6)
+            : runner.gravity;
+
+    runner.vy += effectiveGravity * dt;
+
+    if (isWallSliding) {
+        const maxSlide = wallInfo.wallSlideMaxSpeed || 75;
+        if (runner.vy > maxSlide) {
+            runner.vy = maxSlide;
+        }
+    }
 
     runner.y += runner.vy * dt;
     runner.onGround = false;
@@ -4876,7 +4937,7 @@ requestAnimationFrame(loop);
         lctx.quadraticCurveTo(-22, -6 + wag, -25, -14 + wag * 0.6);
         lctx.stroke();
 
-        // Patitas traseras y delanteras (con patitas blancas como en el juego)
+        // Patitas traseras y delanteras
         lctx.fillStyle = furColor;
         lctx.fillRect(-11, 7, 6, 7);
         lctx.fillRect(5, 7, 6, 7);
