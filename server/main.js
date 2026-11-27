@@ -982,7 +982,7 @@ function ensureEditorBarUi() {
     const statusSpan = document.createElement("span");
     statusSpan.id = "mapStudioStatus";
     statusSpan.style.cssText = "color:#94a3b8;font-size:11px;";
-    statusSpan.textContent = "Chocolate 🍫: escalada por secuencia alternada (←/→ + salto). Madera sin trepar.";
+    statusSpan.textContent = "Chocolate 🍫: escalada fluida al saltar pegado. Madera sin trepar.";
 
     topRow.appendChild(leftGroup);
     topRow.appendChild(statusSpan);
@@ -1416,7 +1416,7 @@ function setEditorMode(enabled) {
     updateStudioStatus(
         editorActive
             ? "Editor activo: arrastra para crear bloques/zonas o clic para ubicar Inicio/Pan/Casita."
-            : "Chocolate 🍫: escalada por secuencia alternada (←/→ + salto). Madera sin trepar."
+            : "Chocolate 🍫: escalada fluida al saltar pegado. Madera sin trepar."
     );
 }
 
@@ -3999,7 +3999,7 @@ function stepRunner(runner, controls, dt) {
         wallInfo.id === "chocolate" &&
         !runner.onGround &&
         runner.touchingWall !== 0 &&
-        holdingIntoWall;
+        (holdingIntoWall || runner.vy > 0);
 
     const isWallSliding =
         !underChocolate &&
@@ -4015,23 +4015,13 @@ function stepRunner(runner, controls, dt) {
         (activeWallSide === 1 && controls.dir === -1) ||
         (activeWallSide === -1 && controls.dir === 1);
 
-    const wantsClimbStep =
+    const canClimbChocolateStep =
         !underChocolate &&
         wallInfo.id === "chocolate" &&
         !runner.onGround &&
         runner.touchingWall !== 0 &&
         controls.jumpPressed &&
         (runner.wallJumpCooldown || 0) <= 0;
-
-    const nextExpectedSeqDir =
-        (runner.climbSeqStep || 0) === 0
-            ? runner.touchingWall
-            : -(runner.climbSeqDir || runner.touchingWall);
-
-    const validChocolateSequence =
-        wantsClimbStep &&
-        controls.dir !== 0 &&
-        controls.dir === nextExpectedSeqDir;
 
     const canWallClimbOrJump =
         !underChocolate &&
@@ -4065,16 +4055,13 @@ function stepRunner(runner, controls, dt) {
                 spreadAngle: Math.PI * 1.1
             }
         );
-    } else if (validChocolateSequence) {
-        runner.climbSeqStep = (runner.climbSeqStep || 0) + 1;
-        runner.climbSeqDir = controls.dir;
-        runner.climbSeqTimer = 0.85;
-
-        runner.vy = -runner.jumpForce * 0.34;
-        runner.vx = controls.dir * runner.speed * 0.45;
-        runner.facing = controls.dir;
-        runner.wallJumpLock = 0.04;
-        runner.wallJumpCooldown = 0.18;
+    } else if (canClimbChocolateStep) {
+        const climbDir = controls.dir !== 0 ? controls.dir : runner.touchingWall;
+        runner.vy = -runner.jumpForce * 0.58;
+        runner.vx = climbDir * runner.speed * 0.35;
+        runner.facing = runner.touchingWall;
+        runner.wallJumpLock = 0.03;
+        runner.wallJumpCooldown = 0.14;
         runner.jumpBufferTimer = 0;
         runner.standingPlatform = null;
 
@@ -4119,7 +4106,7 @@ function stepRunner(runner, controls, dt) {
     }
 
     if (isChocolateCling) {
-        runner.vy = 0;
+        runner.vy = Math.min(runner.vy, 35);
     } else {
         const useWallGrav = !underChocolate && !runner.onGround && runner.touchingWall !== 0 && wallInfo.wallStick;
         const effectiveGravity = useWallGrav
