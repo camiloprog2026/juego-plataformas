@@ -3953,8 +3953,11 @@ function stepRunner(runner, controls, dt) {
         runner.jumpBufferTimer > 0 &&
         !runner.onGround &&
         activeWallSide !== 0 &&
-        (pushingAwayFromWall || runner.touchingWall !== 0)
+        pushingAwayFromWall
     ) {
+        // Secuencia estricta en pared:
+        // - Pared a la derecha (activeWallSide === 1): requiere Izquierda (←/A) + Arriba (↑/W/Espacio)
+        // - Pared a la izquierda (activeWallSide === -1): requiere Derecha (→/D) + Arriba (↑/W/Espacio)
         const wallMat = MAP_MATERIALS[runner.contactMaterial] || MAP_MATERIALS.wood;
         const wallJumpMult = wallMat.id === "chocolate" ? 0.88 : 1.02;
         const kickDir = -activeWallSide;
