@@ -982,7 +982,7 @@ function ensureEditorBarUi() {
     const statusSpan = document.createElement("span");
     statusSpan.id = "mapStudioStatus";
     statusSpan.style.cssText = "color:#94a3b8;font-size:11px;";
-    statusSpan.textContent = "Madera: corre y cae suave. Chocolate 🍫: se pega y salta medido al alternar lados (←/→ + ↑/W/Espacio).";
+    statusSpan.textContent = "Madera: corre y cae suave. Chocolate 🍫: escala controlado (←/→ + ↑/W/Espacio).";
 
     topRow.appendChild(leftGroup);
     topRow.appendChild(statusSpan);
@@ -1416,7 +1416,7 @@ function setEditorMode(enabled) {
     updateStudioStatus(
         editorActive
             ? "Editor activo: arrastra para crear bloques/zonas o clic para ubicar Inicio/Pan/Casita."
-            : "Madera: corre y cae suave. Chocolate 🍫: se pega y salta medido al alternar lados (←/→ + ↑/W/Espacio)."
+            : "Madera: corre y cae suave. Chocolate 🍫: escala controlado (←/→ + ↑/W/Espacio)."
     );
 }
 
@@ -3145,6 +3145,7 @@ function createRunner(name, color, hat, speed) {
         lastWallSide: 0,
         wallCoyoteTimer: 0,
         coyoteTimer: 0,
+        fallJumpWindow: 0,
         jumpBufferTimer: 0,
         maxStamina: 100,
         stamina: 100,
@@ -3401,6 +3402,7 @@ function respawnPlayer(reason = "¡Golpe en zona de peligro! Volviste al inicio.
     player.lastWallSide = 0;
     player.wallCoyoteTimer = 0;
     player.coyoteTimer = 0;
+    player.fallJumpWindow = 0;
     player.jumpBufferTimer = 0;
     player.onGround = false;
     player.standingPlatform = null;
@@ -3442,6 +3444,7 @@ function applyWorldData(mapData, customMessage = null) {
     player.lastWallSide = 0;
     player.wallCoyoteTimer = 0;
     player.coyoteTimer = 0;
+    player.fallJumpWindow = 0;
     player.jumpBufferTimer = 0;
     player.onGround = false;
     player.standingPlatform = null;
@@ -3861,13 +3864,15 @@ function stepRunner(runner, controls, dt) {
     if (!canvas) return;
 
     if (runner.onGround) {
-        runner.coyoteTimer = 0.14;
+        runner.coyoteTimer = 0.16;
+        runner.fallJumpWindow = 0.16;
     } else {
         runner.coyoteTimer = Math.max(0, runner.coyoteTimer - dt);
+        runner.fallJumpWindow = Math.max(0, (runner.fallJumpWindow || 0) - dt);
     }
 
     if (controls.jumpPressed) {
-        runner.jumpBufferTimer = 0.16;
+        runner.jumpBufferTimer = 0.18;
     } else {
         runner.jumpBufferTimer = Math.max(0, runner.jumpBufferTimer - dt);
     }
@@ -3882,7 +3887,7 @@ function stepRunner(runner, controls, dt) {
 
     if (runner.touchingWall !== 0) {
         runner.lastWallSide = runner.touchingWall;
-        runner.wallCoyoteTimer = 0.22;
+        runner.wallCoyoteTimer = 0.28;
     } else {
         runner.wallCoyoteTimer = Math.max(0, (runner.wallCoyoteTimer || 0) - dt);
         if (runner.wallCoyoteTimer === 0) {
@@ -3901,13 +3906,11 @@ function stepRunner(runner, controls, dt) {
             const targetVx = controls.dir * runner.speed;
             runner.vx += (targetVx - runner.vx) * Math.min(1, 6.5 * dt);
         } else if (controls.dir !== 0) {
-            // Mantiene el avance horizontal incluso al tocar o pasar por debajo de obstáculos
-            runner.vx = controls.dir * runner.speed * (runner.touchingWall !== 0 && !runner.onGround ? 0.85 : 1);
+            runner.vx = controls.dir * runner.speed;
         } else if (runner.onGround) {
             runner.vx = 0;
         } else {
-            // Al caer libremente sin presionar dirección, conserva inercia suave para pasar por debajo
-            runner.vx *= Math.pow(0.25, dt);
+            runner.vx *= Math.pow(0.45, dt);
             if (Math.abs(runner.vx) < 5) runner.vx = 0;
         }
     }
@@ -3968,14 +3971,11 @@ function stepRunner(runner, controls, dt) {
         (activeWallSide === 1 && controls.dir === -1) ||
         (activeWallSide === -1 && controls.dir === 1);
 
-    // En chocolate: pegado y salto controlado al presionar arriba (preferentemente alternando lados)
-    // con enfriamiento para evitar subidas disparadas de golpe.
-    const canChocolateWallJump =
+    const canChocolateClimbJump =
         wallInfo.id === "chocolate" &&
         !runner.onGround &&
         activeWallSide !== 0 &&
-        (runner.wallJumpCooldown || 0) <= 0 &&
-        (pushingAwayFromWall || runner.touchingWall !== 0);
+        (runner.wallJumpCooldown || 0) <= 0;
 
     const canStandardWallJump =
         wallInfo.id !== "chocolate" &&
@@ -3989,6 +3989,7 @@ function stepRunner(runner, controls, dt) {
         runner.onGround = false;
         runner.standingPlatform = null;
         runner.coyoteTimer = 0;
+        runner.fallJumpWindow = 0;
         runner.jumpBufferTimer = 0;
         runner.wallJumpCooldown = 0;
         spawnParticles(
@@ -4005,44 +4006,48 @@ function stepRunner(runner, controls, dt) {
                 spreadAngle: Math.PI * 1.1
             }
         );
-    } else if (
-        runner.jumpBufferTimer > 0 &&
-        (canChocolateWallJump || canStandardWallJump)
-    ) {
-        const kickDir = pushingAwayFromWall ? -activeWallSide : (controls.dir !== 0 ? controls.dir : -activeWallSide);
-        const hMult = wallInfo.wallJumpHMult || 1.05;
-        const vMult = wallInfo.wallJumpVMult || 0.86;
-
-        runner.vy = -runner.jumpForce * vMult;
-        runner.vx = kickDir * runner.speed * hMult;
-        runner.facing = kickDir;
-        runner.wallJumpLock = wallInfo.id === "chocolate" ? 0.15 : 0.09;
-        runner.wallJumpCooldown = wallInfo.id === "chocolate" ? 0.24 : 0.14;
+    } else if (runner.jumpBufferTimer > 0 && canChocolateClimbJump) {
+        const climbDir = controls.dir !== 0 ? controls.dir : activeWallSide;
+        runner.vy = -runner.jumpForce * 0.78;
+        runner.vx = climbDir * runner.speed * 0.85;
+        runner.facing = climbDir;
+        runner.wallJumpLock = 0.06;
+        runner.wallJumpCooldown = 0.16;
         runner.touchingWall = 0;
-        runner.lastWallSide = 0;
-        runner.wallCoyoteTimer = 0;
         runner.standingPlatform = null;
         runner.jumpBufferTimer = 0;
 
         spawnParticles(
             activeWallSide === 1 ? runner.x + runner.width : runner.x,
             runner.y + runner.height / 2,
-            10,
+            8,
             {
-                color: wallInfo.id === "chocolate" ? "#78350f" : "#4cc9f0",
-                minSpeed: 50,
-                maxSpeed: 150,
-                life: 0.32,
-                gravity: 260,
-                baseAngle: kickDir === 1 ? -0.4 : Math.PI + 0.4,
-                spreadAngle: Math.PI * 0.7
+                color: "#78350f",
+                minSpeed: 40,
+                maxSpeed: 120,
+                life: 0.25,
+                gravity: 240,
+                baseAngle: -Math.PI / 2,
+                spreadAngle: Math.PI * 0.6
             }
         );
+    } else if (runner.jumpBufferTimer > 0 && canStandardWallJump) {
+        const kickDir = -activeWallSide;
+        const hMult = wallInfo.wallJumpHMult || 1.05;
+        const vMult = wallInfo.wallJumpVMult || 0.92;
+
+        runner.vy = -runner.jumpForce * vMult;
+        runner.vx = kickDir * runner.speed * hMult;
+        runner.facing = kickDir;
+        runner.wallJumpLock = 0.09;
+        runner.wallJumpCooldown = 0.14;
+        runner.touchingWall = 0;
+        runner.lastWallSide = 0;
+        runner.wallCoyoteTimer = 0;
+        runner.standingPlatform = null;
+        runner.jumpBufferTimer = 0;
     }
 
-    // Gravedad y caída gradual:
-    // - Madera: caída lenta y controlada al tocar el costado para pasar por debajo sin frenarse
-    // - Chocolate: pegado y deslizamiento lento y parejo
     const effectiveGravity =
         !runner.onGround && runner.touchingWall !== 0
             ? runner.gravity * (wallInfo.wallGravityMult || 0.25)
@@ -4084,15 +4089,6 @@ function stepRunner(runner, controls, dt) {
             runner.vy = -(sp.bounceForce || 760);
             runner.onGround = false;
             runner.standingPlatform = null;
-            spawnParticles(sp.x + sp.width / 2, sp.y, 12, {
-                color: "#34d399",
-                minSpeed: 50,
-                maxSpeed: 170,
-                life: 0.35,
-                gravity: 260,
-                baseAngle: -Math.PI / 2,
-                spreadAngle: Math.PI * 0.9
-            });
         }
     }
 
@@ -4111,22 +4107,6 @@ function stepRunner(runner, controls, dt) {
             }
         }
         statusMessage = "¡Pan recogido 🥖! Corre a la casita de perros";
-        spawnParticles(
-            gem.x + gem.width / 2,
-            gem.y + gem.height / 2,
-            20,
-            {
-                color: "#f59e0b",
-                minSpeed: 60,
-                maxSpeed: 210,
-                minSize: 3,
-                maxSize: 7,
-                life: 0.5,
-                gravity: 280,
-                baseAngle: -Math.PI / 2,
-                spreadAngle: Math.PI * 2
-            }
-        );
     }
 
     if (runner === player) {
@@ -4138,22 +4118,6 @@ function stepRunner(runner, controls, dt) {
         for (const h of hazards) {
             if (overlaps(player, h)) {
                 const isLava = h.material === "lava";
-                spawnParticles(
-                    player.x + player.width / 2,
-                    player.y + player.height / 2,
-                    18,
-                    {
-                        color: isLava ? "#f97316" : "#ef476f",
-                        minSpeed: 55,
-                        maxSpeed: 190,
-                        minSize: 3,
-                        maxSize: 6,
-                        life: 0.42,
-                        gravity: 300,
-                        baseAngle: -Math.PI / 2,
-                        spreadAngle: Math.PI * 2
-                    }
-                );
                 respawnPlayer(
                     isLava
                         ? "¡Caíste en la lava 🔥! Volviste al inicio."
