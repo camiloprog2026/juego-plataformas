@@ -13,6 +13,12 @@ const APPROVED_MAPS_FILE = path.join(__dirname, "approved_maps.json");
 const PENDING_MAPS_FILE = path.join(__dirname, "pending_maps.json");
 const ADMIN_USERNAME = "camilo";
 
+const WOMPI_PRIVATE_KEY = process.env.WOMPI_PRIVATE_KEY || "";
+const WOMPI_API_BASE =
+    process.env.WOMPI_ENV === "sandbox"
+        ? "https://sandbox.wompi.co/v1"
+        : "https://production.wompi.co/v1";
+
 const GEM_PACKAGES = {
     pkg_10: { id: "pkg_10", gems: 10, cop: 2000 },
     pkg_25: { id: "pkg_25", gems: 25, cop: 4500 },
@@ -83,6 +89,33 @@ function removePendingMap(mapId) {
 
 function persistApprovedMaps() {
     db.syncApprovedMaps(approvedMapsDb);
+}
+
+async function fetchWompiTransaction(transactionId) {
+    if (!WOMPI_PRIVATE_KEY) {
+        throw new Error("El servidor no tiene configurada WOMPI_PRIVATE_KEY.");
+    }
+
+    const cleanId = encodeURIComponent(String(transactionId || "").trim());
+    const response = await fetch(`${WOMPI_API_BASE}/transactions/${cleanId}`, {
+        method: "GET",
+        headers: {
+            Authorization: `Bearer ${WOMPI_PRIVATE_KEY}`,
+            Accept: "application/json"
+        }
+    });
+
+    if (response.status === 404) {
+        return null;
+    }
+
+    const payload = await response.json().catch(() => null);
+    if (!response.ok || !payload || !payload.data) {
+        const detail = payload?.error?.reason || payload?.error?.message || `HTTP ${response.status}`;
+        throw new Error(`Error consultando Wompi: ${detail}`);
+    }
+
+    return payload.data;
 }
 
 const TOTAL_MAPS = 4;
@@ -420,7 +453,7 @@ wss.on("connection", (ws) => {
     clients.set(id, client);
     joinClientToRoom(client, "sala-1");
 
-    ws.on("message", (rawMessage) => {
+    ws.on("message", async (rawMessage) => {
         let msg;
         try {
             msg = JSON.parse(rawMessage.toString());
@@ -645,15 +678,15 @@ wss.on("connection", (ws) => {
                     JSON.stringify({
                         type: "shop_result",
                         ok: false,
-                        error: "Inicia sesión con tu cuenta para registrar un pago Nequi."
+                        error: "Inicia sesión con tu cuenta para acreditar gemas."
                     })
                 );
                 return;
             }
 
             const pkg = GEM_PACKAGES[msg.packageId];
-            const reference = String(msg.reference || "").trim().slice(0, 32);
-            const receiptCode = String(msg.receiptCode || "").trim().slice(0, 32);
+            const reference = String(msg.reference || "").trim().slice(0, 48);
+            const transactionId = String(msg.receiptCode || "").trim().slice(0, 64);
 
             if (!pkg) {
                 ws.send(
@@ -666,54 +699,107 @@ wss.on("connection", (ws) => {
                 return;
             }
 
-            if (receiptCode.length < 4) {
+            if (!/^[a-zA-Z0-9_-]{6,64}$/.test(transactionId)) {
                 ws.send(
                     JSON.stringify({
                         type: "shop_result",
                         ok: false,
-                        error: "Debes ingresar un código o comprobante Nequi válido."
+                        error: "Ingresa el ID de transacción válido de Wompi (ej. 123456-1732720000-12345)."
                     })
                 );
                 return;
             }
 
-            const duplicateKey = `receipt:${receiptCode.toLowerCase()}`;
-            if (nequiOrdersDb[duplicateKey]) {
+            const txKey = `wompi_tx:${transactionId.toLowerCase()}`;
+            if (nequiOrdersDb[txKey]) {
                 ws.send(
                     JSON.stringify({
                         type: "shop_result",
                         ok: false,
-                        error: "Ese comprobante Nequi ya fue registrado anteriormente."
+                        error: "Esa transacción de Wompi ya fue acreditada anteriormente."
                     })
                 );
                 return;
             }
 
-            const orderId = reference || `NEQUI-${Date.now()}`;
-            nequiOrdersDb[duplicateKey] = {
-                orderId,
-                username: client.accountUsername,
-                packageId: pkg.id,
-                cop: pkg.cop,
-                gems: pkg.gems,
-                receiptCode,
-                createdAt: new Date().toISOString()
-            };
-            persistNequiOrder(duplicateKey);
+            try {
+                const tx = await fetchWompiTransaction(transactionId);
 
-            const acc = accountsDb[client.accountUsername];
-            acc.gems = (Number(acc.gems) || 0) + pkg.gems;
-            persistAccount(client.accountUsername);
+                if (!tx) {
+                    ws.send(
+                        JSON.stringify({
+                            type: "shop_result",
+                            ok: false,
+                            error: "No existe ninguna transacción con ese ID en Wompi."
+                        })
+                    );
+                    return;
+                }
 
-            ws.send(
-                JSON.stringify({
-                    type: "shop_result",
-                    ok: true,
-                    message: `Pago Nequi ($${pkg.cop.toLocaleString("es-CO")} COP • Ref: ${orderId}) registrado: +${pkg.gems} 💎 acreditadas.`,
-                    account: getPublicAccountData(acc),
-                    leaderboard: getLeaderboardData()
-                })
-            );
+                if (tx.status !== "APPROVED") {
+                    ws.send(
+                        JSON.stringify({
+                            type: "shop_result",
+                            ok: false,
+                            error: `El pago en Wompi aún no está aprobado (estado actual: ${tx.status}).`
+                        })
+                    );
+                    return;
+                }
+
+                const expectedCents = Number(pkg.cop) * 100;
+                const paidCents = Number(tx.amount_in_cents);
+                if (!Number.isFinite(paidCents) || paidCents < expectedCents) {
+                    ws.send(
+                        JSON.stringify({
+                            type: "shop_result",
+                            ok: false,
+                            error: `El monto pagado en Wompi ($${(paidCents / 100).toLocaleString("es-CO")} COP) no cubre el paquete de $${pkg.cop.toLocaleString("es-CO")} COP.`
+                        })
+                    );
+                    return;
+                }
+
+                nequiOrdersDb[txKey] = {
+                    provider: "wompi",
+                    transactionId: String(tx.id),
+                    wompiReference: tx.reference || null,
+                    clientReference: reference || null,
+                    status: tx.status,
+                    paymentMethodType: tx.payment_method_type || null,
+                    username: client.accountUsername,
+                    packageId: pkg.id,
+                    cop: pkg.cop,
+                    expectedCents,
+                    paidCents,
+                    gems: pkg.gems,
+                    createdAt: new Date().toISOString()
+                };
+                persistNequiOrder(txKey);
+
+                const acc = accountsDb[client.accountUsername];
+                acc.gems = (Number(acc.gems) || 0) + pkg.gems;
+                persistAccount(client.accountUsername);
+
+                ws.send(
+                    JSON.stringify({
+                        type: "shop_result",
+                        ok: true,
+                        message: `Pago Wompi aprobado (${tx.id}) por $${(paidCents / 100).toLocaleString("es-CO")} COP: +${pkg.gems} 💎 acreditadas.`,
+                        account: getPublicAccountData(acc),
+                        leaderboard: getLeaderboardData()
+                    })
+                );
+            } catch (err) {
+                console.error("[Wompi verify ERROR]", err);
+                ws.send(
+                    JSON.stringify({
+                        type: "shop_result",
+                        ok: false,
+                        error: err.message || "No se pudo verificar el pago con Wompi."
+                    })
+                );
+            }
             return;
         }
 
@@ -1051,7 +1137,6 @@ async function startServer() {
     approvedMapsDb = initial.approvedMapsDb;
     pendingMapsDb = initial.pendingMapsDb;
 
-    // Si Supabase aún está vacío pero existen JSON locales con datos, los migra una vez
     if (Object.keys(accountsDb).length === 0) {
         const localAccounts = loadJsonFile(ACCOUNTS_FILE, {});
         for (const [uname, accObj] of Object.entries(localAccounts)) {
