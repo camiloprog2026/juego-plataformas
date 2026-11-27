@@ -156,11 +156,11 @@ const MAP_MATERIALS = {
         category: "solid",
         defaultW: 80,
         defaultH: 20,
-        wallStick: true,
-        wallSlideMaxSpeed: 68,
-        wallGravityMult: 0.25,
-        wallJumpHMult: 0.85,
-        wallJumpVMult: 0.64,
+        wallStick: false,
+        wallSlideMaxSpeed: 160,
+        wallGravityMult: 1,
+        wallJumpHMult: 0.7,
+        wallJumpVMult: 0.45,
         friction: 0.92
     },
     bone: {
@@ -172,8 +172,8 @@ const MAP_MATERIALS = {
         wallStick: true,
         wallSlideMaxSpeed: 95,
         wallGravityMult: 0.35,
-        wallJumpHMult: 0.95,
-        wallJumpVMult: 0.72,
+        wallJumpHMult: 0.85,
+        wallJumpVMult: 0.56,
         friction: 1
     },
     chocolate: {
@@ -183,10 +183,10 @@ const MAP_MATERIALS = {
         defaultW: 80,
         defaultH: 22,
         wallStick: true,
-        wallSlideMaxSpeed: 48,
-        wallGravityMult: 0.2,
-        wallJumpHMult: 0.8,
-        wallJumpVMult: 0.60,
+        wallSlideMaxSpeed: 45,
+        wallGravityMult: 0.3,
+        wallJumpHMult: 0.5,
+        wallJumpVMult: 0.34,
         friction: 0.96
     },
     ice: {
@@ -199,7 +199,7 @@ const MAP_MATERIALS = {
         wallSlideMaxSpeed: 180,
         wallGravityMult: 0.65,
         wallJumpHMult: 0.95,
-        wallJumpVMult: 0.72,
+        wallJumpVMult: 0.65,
         friction: 0.14
     },
     bounce: {
@@ -982,7 +982,7 @@ function ensureEditorBarUi() {
     const statusSpan = document.createElement("span");
     statusSpan.id = "mapStudioStatus";
     statusSpan.style.cssText = "color:#94a3b8;font-size:11px;";
-    statusSpan.textContent = "Chocolate 🍫: escalada controlada al sostener y saltar. Madera: salto medido.";
+    statusSpan.textContent = "Chocolate 🍫: escalada por secuencia alternada (←/→ + salto). Madera sin trepar.";
 
     topRow.appendChild(leftGroup);
     topRow.appendChild(statusSpan);
@@ -1416,7 +1416,7 @@ function setEditorMode(enabled) {
     updateStudioStatus(
         editorActive
             ? "Editor activo: arrastra para crear bloques/zonas o clic para ubicar Inicio/Pan/Casita."
-            : "Chocolate 🍫: escalada controlada al sostener y saltar. Madera: salto medido."
+            : "Chocolate 🍫: escalada por secuencia alternada (←/→ + salto). Madera sin trepar."
     );
 }
 
@@ -3147,6 +3147,9 @@ function createRunner(name, color, hat, speed) {
         coyoteTimer: 0,
         fallJumpWindow: 0,
         jumpBufferTimer: 0,
+        climbSeqStep: 0,
+        climbSeqDir: 0,
+        climbSeqTimer: 0,
         maxStamina: 100,
         stamina: 100,
         onGround: false,
@@ -3404,6 +3407,9 @@ function respawnPlayer(reason = "¡Golpe en zona de peligro! Volviste al inicio.
     player.coyoteTimer = 0;
     player.fallJumpWindow = 0;
     player.jumpBufferTimer = 0;
+    player.climbSeqStep = 0;
+    player.climbSeqDir = 0;
+    player.climbSeqTimer = 0;
     player.onGround = false;
     player.standingPlatform = null;
     player.touchingWall = 0;
@@ -3446,6 +3452,9 @@ function applyWorldData(mapData, customMessage = null) {
     player.coyoteTimer = 0;
     player.fallJumpWindow = 0;
     player.jumpBufferTimer = 0;
+    player.climbSeqStep = 0;
+    player.climbSeqDir = 0;
+    player.climbSeqTimer = 0;
     player.onGround = false;
     player.standingPlatform = null;
     player.touchingWall = 0;
@@ -3866,13 +3875,16 @@ function stepRunner(runner, controls, dt) {
     if (runner.onGround) {
         runner.coyoteTimer = 0.16;
         runner.fallJumpWindow = 0.16;
+        runner.climbSeqStep = 0;
+        runner.climbSeqDir = 0;
+        runner.climbSeqTimer = 0;
     } else {
         runner.coyoteTimer = Math.max(0, runner.coyoteTimer - dt);
         runner.fallJumpWindow = Math.max(0, (runner.fallJumpWindow || 0) - dt);
     }
 
     if (controls.jumpPressed) {
-        runner.jumpBufferTimer = 0.18;
+        runner.jumpBufferTimer = 0.14;
     } else {
         runner.jumpBufferTimer = Math.max(0, runner.jumpBufferTimer - dt);
     }
@@ -3885,9 +3897,17 @@ function stepRunner(runner, controls, dt) {
         runner.wallJumpCooldown = Math.max(0, runner.wallJumpCooldown - dt);
     }
 
+    if ((runner.climbSeqTimer || 0) > 0) {
+        runner.climbSeqTimer = Math.max(0, runner.climbSeqTimer - dt);
+        if (runner.climbSeqTimer === 0) {
+            runner.climbSeqStep = 0;
+            runner.climbSeqDir = 0;
+        }
+    }
+
     if (runner.touchingWall !== 0) {
         runner.lastWallSide = runner.touchingWall;
-        runner.wallCoyoteTimer = 0.28;
+        runner.wallCoyoteTimer = 0.24;
     } else {
         runner.wallCoyoteTimer = Math.max(0, (runner.wallCoyoteTimer || 0) - dt);
         if (runner.wallCoyoteTimer === 0) {
@@ -3910,7 +3930,7 @@ function stepRunner(runner, controls, dt) {
         } else if (runner.onGround) {
             runner.vx = 0;
         } else {
-            runner.vx *= Math.pow(0.45, dt);
+            runner.vx *= Math.pow(0.55, dt);
             if (Math.abs(runner.vx) < 5) runner.vx = 0;
         }
     }
@@ -3923,35 +3943,44 @@ function stepRunner(runner, controls, dt) {
 
     runner.x += runner.vx * dt;
     runner.touchingWall = 0;
+    let underChocolate = false;
 
     if (runner.x < 0) {
         runner.x = 0;
-        runner.touchingWall = -1;
-        runner.wallMaterial = "wood";
         if (runner.vx < 0) runner.vx = 0;
     }
     if (runner.x + runner.width > canvas.width) {
         runner.x = canvas.width - runner.width;
-        runner.touchingWall = 1;
-        runner.wallMaterial = "wood";
         if (runner.vx > 0) runner.vx = 0;
     }
 
     for (const block of allColliders) {
         if (overlaps(runner, block)) {
             const bMat = block.material || "wood";
+            const isBelowBlockEdge = runner.y >= block.y + block.height - 6;
+
+            if (bMat === "chocolate" && isBelowBlockEdge) {
+                underChocolate = true;
+                continue;
+            }
+
             runner.wallMaterial = bMat;
             runner.contactMaterial = bMat;
+
             if (
                 runner.vx > 0 ||
                 (runner.vx === 0 && runner.x + runner.width - block.x < block.x + block.width - runner.x)
             ) {
                 runner.x = block.x - runner.width;
-                runner.touchingWall = 1;
+                if (bMat !== "wood") {
+                    runner.touchingWall = 1;
+                }
                 if (runner.vx > 0) runner.vx = 0;
             } else {
                 runner.x = block.x + block.width;
-                runner.touchingWall = -1;
+                if (bMat !== "wood") {
+                    runner.touchingWall = -1;
+                }
                 if (runner.vx < 0) runner.vx = 0;
             }
         }
@@ -3961,17 +3990,23 @@ function stepRunner(runner, controls, dt) {
     const activeWallSide = runner.touchingWall !== 0 ? runner.touchingWall : (runner.lastWallSide || 0);
     const holdingIntoWall =
         !runner.onGround &&
+        !underChocolate &&
         runner.touchingWall !== 0 &&
         controls.dir === runner.touchingWall;
 
     const isChocolateCling =
+        !underChocolate &&
         wallInfo.id === "chocolate" &&
+        !runner.onGround &&
+        runner.touchingWall !== 0 &&
         holdingIntoWall;
 
     const isWallSliding =
+        !underChocolate &&
         !runner.onGround &&
         runner.touchingWall !== 0 &&
         wallInfo.wallStick &&
+        wallInfo.id !== "wood" &&
         (runner.vy > 0 || holdingIntoWall);
 
     runner.isClimbing = isWallSliding;
@@ -3980,14 +4015,29 @@ function stepRunner(runner, controls, dt) {
         (activeWallSide === 1 && controls.dir === -1) ||
         (activeWallSide === -1 && controls.dir === 1);
 
-    const canChocolateClimbJump =
+    const wantsClimbStep =
+        !underChocolate &&
         wallInfo.id === "chocolate" &&
         !runner.onGround &&
-        activeWallSide !== 0 &&
+        runner.touchingWall !== 0 &&
+        controls.jumpPressed &&
         (runner.wallJumpCooldown || 0) <= 0;
 
+    const nextExpectedSeqDir =
+        (runner.climbSeqStep || 0) === 0
+            ? runner.touchingWall
+            : -(runner.climbSeqDir || runner.touchingWall);
+
+    const validChocolateSequence =
+        wantsClimbStep &&
+        controls.dir !== 0 &&
+        controls.dir === nextExpectedSeqDir;
+
     const canWallClimbOrJump =
+        !underChocolate &&
         wallInfo.id !== "chocolate" &&
+        wallInfo.id !== "wood" &&
+        wallInfo.wallStick &&
         !runner.onGround &&
         activeWallSide !== 0 &&
         (runner.wallJumpCooldown || 0) <= 0 &&
@@ -4015,20 +4065,21 @@ function stepRunner(runner, controls, dt) {
                 spreadAngle: Math.PI * 1.1
             }
         );
-    } else if (runner.jumpBufferTimer > 0 && canChocolateClimbJump) {
-        // Escalada firme y controlada sobre chocolate sin salir disparado de golpe
-        const climbDir = controls.dir !== 0 ? controls.dir : activeWallSide;
-        runner.vy = -runner.jumpForce * 0.60;
-        runner.vx = climbDir * runner.speed * 0.55;
-        runner.facing = climbDir;
-        runner.wallJumpLock = 0.03;
-        runner.wallJumpCooldown = 0.11;
-        runner.touchingWall = 0;
-        runner.standingPlatform = null;
+    } else if (validChocolateSequence) {
+        runner.climbSeqStep = (runner.climbSeqStep || 0) + 1;
+        runner.climbSeqDir = controls.dir;
+        runner.climbSeqTimer = 0.85;
+
+        runner.vy = -runner.jumpForce * 0.34;
+        runner.vx = controls.dir * runner.speed * 0.45;
+        runner.facing = controls.dir;
+        runner.wallJumpLock = 0.04;
+        runner.wallJumpCooldown = 0.18;
         runner.jumpBufferTimer = 0;
+        runner.standingPlatform = null;
 
         spawnParticles(
-            activeWallSide === 1 ? runner.x + runner.width : runner.x,
+            runner.x + runner.width / 2,
             runner.y + runner.height / 2,
             6,
             {
@@ -4042,7 +4093,7 @@ function stepRunner(runner, controls, dt) {
             }
         );
     } else if (runner.jumpBufferTimer > 0 && canWallClimbOrJump) {
-        const vMult = wallInfo.wallJumpVMult || 0.64;
+        const vMult = wallInfo.wallJumpVMult || 0.56;
         const hMult = wallInfo.wallJumpHMult || 0.85;
 
         if (holdingIntoWall) {
@@ -4068,18 +4119,17 @@ function stepRunner(runner, controls, dt) {
     }
 
     if (isChocolateCling) {
-        // Se queda pegado en el chocolate mientras sostiene la tecla hacia el muro
         runner.vy = 0;
     } else {
-        const effectiveGravity =
-            !runner.onGround && runner.touchingWall !== 0
-                ? runner.gravity * (wallInfo.wallGravityMult || 0.25)
-                : runner.gravity;
+        const useWallGrav = !underChocolate && !runner.onGround && runner.touchingWall !== 0 && wallInfo.wallStick;
+        const effectiveGravity = useWallGrav
+            ? runner.gravity * (wallInfo.wallGravityMult || 0.3)
+            : runner.gravity;
 
         runner.vy += effectiveGravity * dt;
 
-        if (!runner.onGround && runner.touchingWall !== 0 && runner.vy > 0) {
-            const maxSlide = wallInfo.wallSlideMaxSpeed || 68;
+        if (useWallGrav && runner.vy > 0) {
+            const maxSlide = wallInfo.wallSlideMaxSpeed || 55;
             if (runner.vy > maxSlide) {
                 runner.vy = maxSlide;
             }
