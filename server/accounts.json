@@ -1,0 +1,31 @@
+{
+  "camilo": {
+    "username": "camilo",
+    "passwordHash": "84eeb0937c7f0e1157c95e64294e03ef:47f868908f2231f53cbed10bf9e333440e7ca795a1318e32178fb3ce28c6adec0e5e4a5a7695faed7eb81ad31759297714cf27e64aff1e68fcca49286d9193bb",
+    "color": "#00f5d4",
+    "hat": "none",
+    "firsts": 204,
+    "rounds": 224,
+    "bestTime": 3.33,
+    "equippedAccessory": "none",
+    "unlockedItems": [
+      "color_neon_cyan",
+      "hat_halo",
+      "acc_aura_frost"
+    ],
+    "gems": 185,
+    "breads": 174
+  },
+  "angie": {
+    "username": "angie",
+    "passwordHash": "0693ab0b774b8c074157ac9903c554c9:57b388c573391ea7269526aeecb1f2158b600c9e0e82fb70e64115cf3576555cc580b5a322cce71a2603f1586a072bf46da2087e7889a3743ad8525a232b8f0b",
+    "color": "#4cc9f0",
+    "hat": "none",
+    "firsts": 15,
+    "rounds": 137,
+    "bestTime": 3.91,
+    "equippedAccessory": "none",
+    "gems": 23,
+    "breads": 12
+  }
+}

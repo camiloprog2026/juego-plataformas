@@ -1,0 +1,92 @@
+[
+  {
+    "id": "custom_1795745290511_5817",
+    "name": "tramp flash",
+    "author": "camilo",
+    "authorAccount": "camilo",
+    "status": "approved",
+    "targetRoom": "sala-2",
+    "submittedAt": "2026-11-27T02:10:48.915Z",
+    "spawn": {
+      "x": 80,
+      "y": 340
+    },
+    "goal": {
+      "x": 706,
+      "y": 326,
+      "width": 42,
+      "height": 54
+    },
+    "gem": {
+      "x": 400,
+      "y": 210,
+      "width": 28,
+      "height": 20
+    },
+    "solids": [
+      {
+        "x": 0,
+        "y": 380,
+        "width": 800,
+        "height": 70,
+        "material": "wood"
+      }
+    ],
+    "hazards": [],
+    "springs": [
+      {
+        "x": 209,
+        "y": 365,
+        "width": 54,
+        "height": 14,
+        "material": "bounce",
+        "bounceForce": 760
+      }
+    ],
+    "approvedBy": "camilo"
+  },
+  {
+    "id": "custom_1795749310732_8574",
+    "name": "escalar",
+    "author": "camilo",
+    "authorAccount": "camilo",
+    "status": "approved",
+    "targetRoom": "sala-1",
+    "submittedAt": "2026-11-27T03:15:10.732Z",
+    "spawn": {
+      "x": 80,
+      "y": 340
+    },
+    "goal": {
+      "x": 706,
+      "y": 326,
+      "width": 42,
+      "height": 54
+    },
+    "gem": {
+      "x": 400,
+      "y": 210,
+      "width": 28,
+      "height": 20
+    },
+    "solids": [
+      {
+        "x": 0,
+        "y": 380,
+        "width": 800,
+        "height": 70,
+        "material": "wood"
+      },
+      {
+        "x": 167,
+        "y": 59,
+        "width": 31,
+        "height": 333,
+        "material": "wood"
+      }
+    ],
+    "hazards": [],
+    "springs": [],
+    "approvedBy": "camilo"
+  }
+]

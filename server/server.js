@@ -1,0 +1,1047 @@
+const http = require("http");
+const fs = require("fs");
+const path = require("path");
+const crypto = require("crypto");
+const WebSocket = require("ws");
+
+const PORT = process.env.PORT || 3001;
+const ACCOUNTS_FILE = path.join(__dirname, "accounts.json");
+const NEQUI_ORDERS_FILE = path.join(__dirname, "nequi_orders.json");
+const APPROVED_MAPS_FILE = path.join(__dirname, "approved_maps.json");
+const PENDING_MAPS_FILE = path.join(__dirname, "pending_maps.json");
+const ADMIN_USERNAME = "camilo";
+
+const GEM_PACKAGES = {
+    pkg_10: { id: "pkg_10", gems: 10, cop: 2000 },
+    pkg_25: { id: "pkg_25", gems: 25, cop: 4500 },
+    pkg_60: { id: "pkg_60", gems: 60, cop: 9500 },
+    pkg_120: { id: "pkg_120", gems: 120, cop: 17000 }
+};
+
+const SHOP_ITEMS = {
+    color_neon_cyan: { currency: "breads", price: 2, kind: "color", value: "#00f5d4", name: "Cian Eléctrico" },
+    color_crimson_rose: { currency: "breads", price: 4, kind: "color", value: "#ff2a6d", name: "Carmesí" },
+    hat_visor: { currency: "breads", price: 6, kind: "hat", value: "visor", name: "Visor Cibernético" },
+    acc_aura_gold: { currency: "breads", price: 8, kind: "accessory", value: "aura_gold", name: "Aura Dorada" },
+    color_galaxy_pink: { currency: "gems", price: 10, kind: "color", value: "#ff4ecd", name: "Neón Fucsia" },
+    color_lime_volt: { currency: "gems", price: 15, kind: "color", value: "#a3e635", name: "Lima Voltaje" },
+    hat_halo: { currency: "gems", price: 20, kind: "hat", value: "halo", name: "Halo Celestial" },
+    acc_aura_frost: { currency: "gems", price: 25, kind: "accessory", value: "aura_frost", name: "Aura Escarcha" }
+};
+
+const MIME_TYPES = {
+    ".html": "text/html; charset=utf-8",
+    ".js": "application/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".json": "application/json; charset=utf-8",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".svg": "image/svg+xml"
+};
+
+function loadJsonFile(filePath, fallback) {
+    try {
+        if (fs.existsSync(filePath)) {
+            const raw = fs.readFileSync(filePath, "utf8");
+            const parsed = JSON.parse(raw);
+            if (parsed && typeof parsed === "object") {
+                return parsed;
+            }
+        }
+    } catch (err) {
+        console.error(`Error leyendo ${path.basename(filePath)}:`, err.message);
+    }
+    return fallback;
+}
+
+function saveJsonFile(filePath, data) {
+    try {
+        fs.writeFileSync(filePath, JSON.stringify(data, null, 2), "utf8");
+    } catch (err) {
+        console.error(`Error guardando ${path.basename(filePath)}:`, err.message);
+    }
+}
+
+const accountsDb = loadJsonFile(ACCOUNTS_FILE, {});
+const nequiOrdersDb = loadJsonFile(NEQUI_ORDERS_FILE, {});
+let approvedMapsDb = loadJsonFile(APPROVED_MAPS_FILE, []);
+if (!Array.isArray(approvedMapsDb)) {
+    approvedMapsDb = [];
+}
+
+const initialPendingRaw = loadJsonFile(PENDING_MAPS_FILE, []);
+const pendingMapsDb = new Map();
+if (Array.isArray(initialPendingRaw)) {
+    for (const item of initialPendingRaw) {
+        if (item && item.id) {
+            pendingMapsDb.set(String(item.id), item);
+        }
+    }
+}
+
+function persistPendingMaps() {
+    saveJsonFile(PENDING_MAPS_FILE, Array.from(pendingMapsDb.values()));
+}
+
+const TOTAL_MAPS = 4;
+const MAX_GUIDE_PLANKS = 4;
+
+function isMapAllowedInRoom(mapObj, roomName) {
+    if (!mapObj) return false;
+    const target = mapObj.targetRoom || "all";
+    return target === "all" || target === roomName;
+}
+
+function getRoomRotationCount(roomName) {
+    const customCount = approvedMapsDb.filter((m) => isMapAllowedInRoom(m, roomName)).length;
+    return TOTAL_MAPS + customCount;
+}
+
+function hashPassword(password, salt = crypto.randomBytes(16).toString("hex")) {
+    const derived = crypto.scryptSync(password, salt, 64).toString("hex");
+    return `${salt}:${derived}`;
+}
+
+function verifyPassword(password, storedHash) {
+    if (!storedHash || !storedHash.includes(":")) return false;
+    const [salt, expectedHex] = storedHash.split(":");
+    const derivedBuf = crypto.scryptSync(password, salt, 64);
+    const expectedBuf = Buffer.from(expectedHex, "hex");
+    if (derivedBuf.length !== expectedBuf.length) return false;
+    return crypto.timingSafeEqual(derivedBuf, expectedBuf);
+}
+
+function getPublicAccountData(acc) {
+    return {
+        username: acc.username,
+        color: acc.color || "#b46535",
+        hat: acc.hat || "none",
+        equippedAccessory: acc.equippedAccessory || "none",
+        unlockedItems: Array.isArray(acc.unlockedItems) ? acc.unlockedItems : [],
+        firsts: Number(acc.firsts) || 0,
+        rounds: Number(acc.rounds) || 0,
+        breads: Number(acc.breads) || 0,
+        gems: Number(acc.gems) || 0,
+        bestTime: typeof acc.bestTime === "number" ? acc.bestTime : null
+    };
+}
+
+function getLeaderboardData() {
+    const list = Object.values(accountsDb).map((acc) => ({
+        username: acc.username,
+        color: acc.color || "#b46535",
+        hat: acc.hat || "none",
+        equippedAccessory: acc.equippedAccessory || "none",
+        firsts: Number(acc.firsts) || 0,
+        rounds: Number(acc.rounds) || 0,
+        bestTime: typeof acc.bestTime === "number" ? acc.bestTime : null,
+        isGuest: false
+    }));
+
+    list.sort((a, b) => {
+        if (b.firsts !== a.firsts) return b.firsts - a.firsts;
+        if (a.bestTime !== null && b.bestTime !== null && a.bestTime !== b.bestTime) {
+            return a.bestTime - b.bestTime;
+        }
+        if (a.bestTime !== null && b.bestTime === null) return -1;
+        if (a.bestTime === null && b.bestTime !== null) return 1;
+        return b.rounds - a.rounds;
+    });
+
+    return list;
+}
+
+const server = http.createServer((req, res) => {
+    const reqPath = (req.url || "/").split("?")[0];
+    const resolvedRoot = path.resolve(__dirname);
+    const candidatePath = path.resolve(resolvedRoot, reqPath === "/" ? "index.html" : reqPath.replace(/^\/+/, ""));
+
+    if (!candidatePath.startsWith(resolvedRoot + path.sep) && candidatePath !== resolvedRoot) {
+        res.writeHead(403);
+        res.end("Forbidden");
+        return;
+    }
+
+    fs.stat(candidatePath, (err, stats) => {
+        if (err || !stats.isFile()) {
+            res.writeHead(404);
+            res.end("Not found");
+            return;
+        }
+
+        const ext = path.extname(candidatePath).toLowerCase();
+        res.writeHead(200, { "Content-Type": MIME_TYPES[ext] || "application/octet-stream" });
+        fs.createReadStream(candidatePath).pipe(res);
+    });
+});
+
+const wss = new WebSocket.Server({ server });
+
+let nextId = 1;
+const clients = new Map();
+const rooms = new Map();
+
+function resolveRoomMode(roomName) {
+    const normalized = String(roomName || "").toLowerCase();
+    if (normalized.includes("sprint") || normalized === "sala-2") {
+        return { id: "sprint", roundLimit: 25 };
+    }
+    if (normalized.includes("guia") || normalized.includes("chaman") || normalized === "sala-3") {
+        return { id: "guia", roundLimit: 45 };
+    }
+    return { id: "clasico", roundLimit: null };
+}
+
+function getOrCreateRoom(roomName) {
+    const cleanName = String(roomName || "sala-1")
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9_-]/g, "")
+        .slice(0, 16) || "sala-1";
+
+    if (!rooms.has(cleanName)) {
+        rooms.set(cleanName, {
+            name: cleanName,
+            mapIndex: 0,
+            roundStartTime: Date.now(),
+            roundClaimed: false,
+            guideId: null,
+            planks: []
+        });
+    }
+    return rooms.get(cleanName);
+}
+
+function getRoomClients(roomName) {
+    const list = [];
+    for (const client of clients.values()) {
+        if (client.ws.readyState === WebSocket.OPEN && client.room === roomName) {
+            list.push(client);
+        }
+    }
+    return list;
+}
+
+function ensureRoomGuide(room) {
+    const mode = resolveRoomMode(room.name);
+    const roomClients = getRoomClients(room.name);
+
+    if (mode.id !== "guia" || roomClients.length === 0) {
+        room.guideId = null;
+        return null;
+    }
+
+    const currentValid = roomClients.some((c) => c.id === room.guideId);
+    if (!currentValid) {
+        room.guideId = roomClients[0].id;
+    }
+    return room.guideId;
+}
+
+function rotateRoomGuide(room) {
+    const mode = resolveRoomMode(room.name);
+    const roomClients = getRoomClients(room.name);
+
+    if (mode.id !== "guia" || roomClients.length === 0) {
+        room.guideId = null;
+        return null;
+    }
+
+    const idx = roomClients.findIndex((c) => c.id === room.guideId);
+    const nextIdx = idx >= 0 ? (idx + 1) % roomClients.length : 0;
+    room.guideId = roomClients[nextIdx].id;
+    return room.guideId;
+}
+
+function broadcastToRoom(roomName, payload, excludeId = null) {
+    const raw = JSON.stringify(payload);
+    for (const client of clients.values()) {
+        if (client.id === excludeId) continue;
+        if (client.ws.readyState === WebSocket.OPEN && client.room === roomName) {
+            client.ws.send(raw);
+        }
+    }
+}
+
+function broadcastAll(payload) {
+    const raw = JSON.stringify(payload);
+    for (const client of clients.values()) {
+        if (client.ws.readyState === WebSocket.OPEN) {
+            client.ws.send(raw);
+        }
+    }
+}
+
+function serializeClientState(client) {
+    const acc = client.accountUsername ? accountsDb[client.accountUsername] : null;
+    return {
+        id: client.id,
+        name: client.state.name,
+        color: client.state.color,
+        hat: client.state.hat,
+        equippedAccessory: acc ? (acc.equippedAccessory || "none") : (client.state.equippedAccessory || "none"),
+        equippedTitle: client.state.equippedTitle || "auto",
+        facing: client.state.facing,
+        x: client.state.x,
+        y: client.state.y,
+        isClimbing: client.state.isClimbing,
+        hasGem: client.state.hasGem,
+        stamina: client.state.stamina,
+        maxStamina: client.state.maxStamina,
+        firsts: acc ? Number(acc.firsts) || 0 : 0,
+        rounds: acc ? Number(acc.rounds) || 0 : 0,
+        bestTime: acc ? acc.bestTime ?? null : null,
+        hasAccount: Boolean(client.accountUsername)
+    };
+}
+
+function joinClientToRoom(client, targetRoomName) {
+    const prevRoomName = client.room;
+    const nextRoom = getOrCreateRoom(targetRoomName);
+
+    if (prevRoomName && prevRoomName !== nextRoom.name) {
+        broadcastToRoom(prevRoomName, { type: "player_left", id: client.id }, client.id);
+        const prevRoomObj = rooms.get(prevRoomName);
+        if (prevRoomObj) {
+            const prevGuide = ensureRoomGuide(prevRoomObj);
+            if (prevGuide) {
+                broadcastToRoom(prevRoomName, { type: "guide_assigned", guideId: prevGuide });
+            }
+        }
+    }
+
+    client.room = nextRoom.name;
+    client.state.hasGem = false;
+
+    const rotCount = getRoomRotationCount(nextRoom.name);
+    if (rotCount > 0) {
+        nextRoom.mapIndex = ((nextRoom.mapIndex % rotCount) + rotCount) % rotCount;
+    } else {
+        nextRoom.mapIndex = 0;
+    }
+
+    const activeGuideId = ensureRoomGuide(nextRoom);
+
+    const playersInRoom = getRoomClients(nextRoom.name).map(serializeClientState);
+    const roundElapsed = Math.max(0, (Date.now() - nextRoom.roundStartTime) / 1000);
+
+    if (client.ws.readyState === WebSocket.OPEN) {
+        client.ws.send(
+            JSON.stringify({
+                type: "welcome",
+                id: client.id,
+                room: nextRoom.name,
+                mapIndex: nextRoom.mapIndex,
+                roundElapsed,
+                guideId: activeGuideId,
+                planks: nextRoom.planks,
+                players: playersInRoom,
+                approvedCustomMaps: approvedMapsDb,
+                leaderboard: getLeaderboardData()
+            })
+        );
+    }
+
+    broadcastToRoom(
+        nextRoom.name,
+        {
+            type: "player_joined",
+            player: serializeClientState(client)
+        },
+        client.id
+    );
+}
+
+setInterval(() => {
+    const now = Date.now();
+    for (const room of rooms.values()) {
+        if (Array.isArray(room.planks) && room.planks.length > 0) {
+            room.planks = room.planks.filter((pl) => now < pl.expiresAt);
+        }
+
+        const mode = resolveRoomMode(room.name);
+        const roomClients = getRoomClients(room.name);
+        if (mode.roundLimit !== null && roomClients.length > 0 && !room.roundClaimed) {
+            const elapsed = (now - room.roundStartTime) / 1000;
+            if (elapsed >= mode.roundLimit) {
+                room.roundClaimed = true;
+                const rotCount = Math.max(1, getRoomRotationCount(room.name));
+                room.mapIndex = (room.mapIndex + 1) % rotCount;
+                room.roundStartTime = now;
+                room.planks = [];
+                const nextGuideId = rotateRoomGuide(room);
+
+                for (const rc of roomClients) {
+                    rc.state.hasGem = false;
+                }
+
+                broadcastToRoom(room.name, {
+                    type: "round_won",
+                    winnerId: null,
+                    winnerName: "Nadie (Tiempo agotado)",
+                    winTime: mode.roundLimit.toFixed(2),
+                    nextMapIndex: room.mapIndex,
+                    nextGuideId,
+                    approvedCustomMaps: approvedMapsDb,
+                    leaderboard: getLeaderboardData()
+                });
+
+                room.roundClaimed = false;
+            }
+        }
+    }
+}, 250);
+
+wss.on("connection", (ws) => {
+    const id = `p${nextId++}`;
+    const client = {
+        id,
+        ws,
+        room: "sala-1",
+        accountUsername: null,
+        state: {
+            name: `Perrito_${id}`,
+            color: "#b46535",
+            hat: "none",
+            equippedAccessory: "none",
+            equippedTitle: "auto",
+            facing: 1,
+            x: 110,
+            y: 340,
+            isClimbing: false,
+            hasGem: false,
+            stamina: 100,
+            maxStamina: 100
+        }
+    };
+
+    clients.set(id, client);
+    joinClientToRoom(client, "sala-1");
+
+    ws.on("message", (rawMessage) => {
+        let msg;
+        try {
+            msg = JSON.parse(rawMessage.toString());
+        } catch (_) {
+            return;
+        }
+
+        if (msg.type === "register" || msg.type === "login") {
+            const username = String(msg.username || "").trim();
+            const password = String(msg.password || "");
+
+            if (!/^[a-zA-Z0-9_-]{3,16}$/.test(username)) {
+                ws.send(
+                    JSON.stringify({
+                        type: "auth_result",
+                        ok: false,
+                        mode: msg.type,
+                        error: "Usuario inválido: usa 3 a 16 caracteres (letras, números, _ o -)."
+                    })
+                );
+                return;
+            }
+
+            if (password.length < 4) {
+                ws.send(
+                    JSON.stringify({
+                        type: "auth_result",
+                        ok: false,
+                        mode: msg.type,
+                        error: "La contraseña debe tener al menos 4 caracteres."
+                    })
+                );
+                return;
+            }
+
+            if (msg.type === "register") {
+                if (accountsDb[username]) {
+                    ws.send(
+                        JSON.stringify({
+                            type: "auth_result",
+                            ok: false,
+                            mode: "register",
+                            error: "Ese nombre de cuenta ya existe."
+                        })
+                    );
+                    return;
+                }
+
+                accountsDb[username] = {
+                    username,
+                    passwordHash: hashPassword(password),
+                    color: "#b46535",
+                    hat: "none",
+                    equippedAccessory: "none",
+                    unlockedItems: [],
+                    firsts: 0,
+                    rounds: 0,
+                    breads: 0,
+                    gems: 0,
+                    bestTime: null
+                };
+                saveJsonFile(ACCOUNTS_FILE, accountsDb);
+            } else {
+                const existing = accountsDb[username];
+                if (!existing || !verifyPassword(password, existing.passwordHash)) {
+                    ws.send(
+                        JSON.stringify({
+                            type: "auth_result",
+                            ok: false,
+                            mode: "login",
+                            error: "Usuario o contraseña incorrectos."
+                        })
+                    );
+                    return;
+                }
+            }
+
+            client.accountUsername = username;
+            const acc = accountsDb[username];
+            client.state.name = acc.username;
+            client.state.color = acc.color || "#b46535";
+            client.state.hat = acc.hat || "none";
+            client.state.equippedAccessory = acc.equippedAccessory || "none";
+
+            const isAdmin = String(username).toLowerCase() === ADMIN_USERNAME;
+            ws.send(
+                JSON.stringify({
+                    type: "auth_result",
+                    ok: true,
+                    mode: msg.type,
+                    account: getPublicAccountData(acc),
+                    approvedCustomMaps: approvedMapsDb,
+                    pendingCustomMaps: isAdmin ? Array.from(pendingMapsDb.values()) : [],
+                    leaderboard: getLeaderboardData()
+                })
+            );
+
+            broadcastToRoom(client.room, {
+                type: "player_state",
+                player: serializeClientState(client)
+            });
+            return;
+        }
+
+        if (msg.type === "logout") {
+            client.accountUsername = null;
+            client.state.name = `Perrito_${client.id}`;
+            client.state.color = "#b46535";
+            client.state.hat = "none";
+            client.state.equippedAccessory = "none";
+            client.state.equippedTitle = "auto";
+            broadcastToRoom(client.room, {
+                type: "player_state",
+                player: serializeClientState(client)
+            });
+            return;
+        }
+
+        if (msg.type === "submit_custom_map") {
+            if (!msg.map || typeof msg.map !== "object") return;
+            const submitted = {
+                ...msg.map,
+                id: String(msg.map.id || `custom_${Date.now()}`),
+                name: String(msg.map.name || "Mapa sin título").slice(0, 32),
+                author: String(msg.map.author || client.accountUsername || client.state.name || "Invitado").slice(0, 24),
+                status: "pending",
+                targetRoom: String(msg.map.targetRoom || client.room || "sala-1")
+            };
+            pendingMapsDb.set(submitted.id, submitted);
+            persistPendingMaps();
+
+            for (const c of clients.values()) {
+                if (
+                    c.ws.readyState === WebSocket.OPEN &&
+                    c.accountUsername &&
+                    String(c.accountUsername).toLowerCase() === ADMIN_USERNAME
+                ) {
+                    c.ws.send(
+                        JSON.stringify({
+                            type: "custom_map_status",
+                            message: `Nuevo mapa "${submitted.name}" enviado por ${submitted.author}.`,
+                            pendingCustomMaps: Array.from(pendingMapsDb.values())
+                        })
+                    );
+                }
+            }
+            return;
+        }
+
+        if (msg.type === "moderate_custom_map") {
+            if (!client.accountUsername || String(client.accountUsername).toLowerCase() !== ADMIN_USERNAME) {
+                return;
+            }
+            const mapId = String(msg.mapId || "");
+            const decision = msg.decision === "approve" ? "approve" : "reject";
+            const targetRoom = String(msg.targetRoom || "all").trim() || "all";
+            const candidate = pendingMapsDb.get(mapId);
+            if (!candidate) return;
+
+            pendingMapsDb.delete(mapId);
+            persistPendingMaps();
+
+            if (decision === "approve") {
+                const approvedObj = {
+                    ...candidate,
+                    status: "approved",
+                    approvedBy: ADMIN_USERNAME,
+                    targetRoom
+                };
+                const existingIdx = approvedMapsDb.findIndex((m) => m.id === approvedObj.id);
+                if (existingIdx >= 0) {
+                    approvedMapsDb[existingIdx] = approvedObj;
+                } else {
+                    approvedMapsDb.push(approvedObj);
+                }
+                saveJsonFile(APPROVED_MAPS_FILE, approvedMapsDb);
+            }
+
+            broadcastAll({
+                type: "custom_map_status",
+                message:
+                    decision === "approve"
+                        ? `Mapa "${candidate.name}" aprobado para ${targetRoom}.`
+                        : `Mapa "${candidate.name}" rechazado.`,
+                systemMessage:
+                    decision === "approve"
+                        ? `✅ Camilo aprobó "${candidate.name}" y lo añadió a la rotación (${targetRoom}).`
+                        : `❌ Camilo rechazó el mapa "${candidate.name}".`,
+                approvedCustomMaps: approvedMapsDb
+            });
+
+            ws.send(
+                JSON.stringify({
+                    type: "custom_map_status",
+                    message: "Moderación guardada.",
+                    pendingCustomMaps: Array.from(pendingMapsDb.values()),
+                    approvedCustomMaps: approvedMapsDb
+                })
+            );
+            return;
+        }
+
+        if (msg.type === "collect_bread") {
+            if (!client.accountUsername || !accountsDb[client.accountUsername]) return;
+            const acc = accountsDb[client.accountUsername];
+            acc.breads = (Number(acc.breads) || 0) + 1;
+            saveJsonFile(ACCOUNTS_FILE, accountsDb);
+            ws.send(
+                JSON.stringify({
+                    type: "shop_result",
+                    ok: true,
+                    account: getPublicAccountData(acc),
+                    leaderboard: getLeaderboardData()
+                })
+            );
+            return;
+        }
+
+        if (msg.type === "nequi_payment_submit") {
+            if (!client.accountUsername || !accountsDb[client.accountUsername]) {
+                ws.send(
+                    JSON.stringify({
+                        type: "shop_result",
+                        ok: false,
+                        error: "Inicia sesión con tu cuenta para registrar un pago Nequi."
+                    })
+                );
+                return;
+            }
+
+            const pkg = GEM_PACKAGES[msg.packageId];
+            const reference = String(msg.reference || "").trim().slice(0, 32);
+            const receiptCode = String(msg.receiptCode || "").trim().slice(0, 32);
+
+            if (!pkg) {
+                ws.send(
+                    JSON.stringify({
+                        type: "shop_result",
+                        ok: false,
+                        error: "Paquete de gemas no válido."
+                    })
+                );
+                return;
+            }
+
+            if (receiptCode.length < 4) {
+                ws.send(
+                    JSON.stringify({
+                        type: "shop_result",
+                        ok: false,
+                        error: "Debes ingresar un código o comprobante Nequi válido."
+                    })
+                );
+                return;
+            }
+
+            const duplicateKey = `receipt:${receiptCode.toLowerCase()}`;
+            if (nequiOrdersDb[duplicateKey]) {
+                ws.send(
+                    JSON.stringify({
+                        type: "shop_result",
+                        ok: false,
+                        error: "Ese comprobante Nequi ya fue registrado anteriormente."
+                    })
+                );
+                return;
+            }
+
+            const orderId = reference || `NEQUI-${Date.now()}`;
+            nequiOrdersDb[duplicateKey] = {
+                orderId,
+                username: client.accountUsername,
+                packageId: pkg.id,
+                cop: pkg.cop,
+                gems: pkg.gems,
+                receiptCode,
+                createdAt: new Date().toISOString()
+            };
+            saveJsonFile(NEQUI_ORDERS_FILE, nequiOrdersDb);
+
+            const acc = accountsDb[client.accountUsername];
+            acc.gems = (Number(acc.gems) || 0) + pkg.gems;
+            saveJsonFile(ACCOUNTS_FILE, accountsDb);
+
+            ws.send(
+                JSON.stringify({
+                    type: "shop_result",
+                    ok: true,
+                    message: `Pago Nequi ($${pkg.cop.toLocaleString("es-CO")} COP • Ref: ${orderId}) registrado: +${pkg.gems} 💎 acreditadas.`,
+                    account: getPublicAccountData(acc),
+                    leaderboard: getLeaderboardData()
+                })
+            );
+            return;
+        }
+
+        if (msg.type === "shop_buy") {
+            if (!client.accountUsername || !accountsDb[client.accountUsername]) {
+                ws.send(
+                    JSON.stringify({
+                        type: "shop_result",
+                        ok: false,
+                        error: "Debes iniciar sesión con tu cuenta para comprar."
+                    })
+                );
+                return;
+            }
+
+            const item = SHOP_ITEMS[msg.itemId];
+            if (!item) {
+                ws.send(
+                    JSON.stringify({
+                        type: "shop_result",
+                        ok: false,
+                        error: "Artículo no encontrado."
+                    })
+                );
+                return;
+            }
+
+            const acc = accountsDb[client.accountUsername];
+            acc.unlockedItems = Array.isArray(acc.unlockedItems) ? acc.unlockedItems : [];
+            if (acc.unlockedItems.includes(msg.itemId)) {
+                ws.send(
+                    JSON.stringify({
+                        type: "shop_result",
+                        ok: false,
+                        error: `Ya tienes desbloqueado "${item.name}".`
+                    })
+                );
+                return;
+            }
+
+            if (item.currency === "gems") {
+                const currentGems = Number(acc.gems) || 0;
+                if (currentGems < item.price) {
+                    ws.send(
+                        JSON.stringify({
+                            type: "shop_result",
+                            ok: false,
+                            error: `Te faltan ${item.price - currentGems} 💎 para "${item.name}". Recarga por Nequi.`
+                        })
+                    );
+                    return;
+                }
+                acc.gems = currentGems - item.price;
+            } else {
+                const currentBreads = Number(acc.breads) || 0;
+                if (currentBreads < item.price) {
+                    ws.send(
+                        JSON.stringify({
+                            type: "shop_result",
+                            ok: false,
+                            error: `Te faltan ${item.price - currentBreads} 🥖 (panes) para "${item.name}".`
+                        })
+                    );
+                    return;
+                }
+                acc.breads = currentBreads - item.price;
+            }
+
+            acc.unlockedItems.push(msg.itemId);
+            if (item.kind === "color") {
+                acc.color = item.value;
+                client.state.color = item.value;
+            } else if (item.kind === "hat") {
+                acc.hat = item.value;
+                client.state.hat = item.value;
+            } else if (item.kind === "accessory") {
+                acc.equippedAccessory = item.value;
+                client.state.equippedAccessory = item.value;
+            }
+
+            saveJsonFile(ACCOUNTS_FILE, accountsDb);
+
+            ws.send(
+                JSON.stringify({
+                    type: "shop_result",
+                    ok: true,
+                    message: `¡Compraste y equipaste "${item.name}"! (Tus Firsts siguen intactos)`,
+                    account: getPublicAccountData(acc),
+                    leaderboard: getLeaderboardData()
+                })
+            );
+
+            broadcastToRoom(client.room, {
+                type: "player_state",
+                player: serializeClientState(client)
+            });
+            return;
+        }
+
+        if (msg.type === "shop_equip") {
+            if (!client.accountUsername || !accountsDb[client.accountUsername]) return;
+            const item = SHOP_ITEMS[msg.itemId];
+            const acc = accountsDb[client.accountUsername];
+            acc.unlockedItems = Array.isArray(acc.unlockedItems) ? acc.unlockedItems : [];
+            if (!item || !acc.unlockedItems.includes(msg.itemId)) return;
+
+            if (item.kind === "color") {
+                acc.color = item.value;
+                client.state.color = item.value;
+            } else if (item.kind === "hat") {
+                acc.hat = item.value;
+                client.state.hat = item.value;
+            } else if (item.kind === "accessory") {
+                acc.equippedAccessory = item.value;
+                client.state.equippedAccessory = item.value;
+            }
+
+            saveJsonFile(ACCOUNTS_FILE, accountsDb);
+            broadcastToRoom(client.room, {
+                type: "player_state",
+                player: serializeClientState(client)
+            });
+            return;
+        }
+
+        if (msg.type === "join_room") {
+            joinClientToRoom(client, msg.room);
+            return;
+        }
+
+        if (msg.type === "place_plank") {
+            const room = getOrCreateRoom(client.room);
+            const mode = resolveRoomMode(room.name);
+            if (mode.id !== "guia" || room.guideId !== client.id) return;
+            if (!msg.plank || typeof msg.plank !== "object") return;
+
+            const width = 110;
+            const height = 16;
+            const px = Math.max(0, Math.min(800 - width, Number(msg.plank.x) || 0));
+            const py = Math.max(40, Math.min(450 - height - 10, Number(msg.plank.y) || 200));
+            const lifeSec = 14;
+
+            const plankRecord = {
+                x: Math.round(px),
+                y: Math.round(py),
+                width,
+                height,
+                life: lifeSec,
+                maxLife: lifeSec,
+                expiresAt: Date.now() + lifeSec * 1000
+            };
+
+            room.planks.push(plankRecord);
+            if (room.planks.length > MAX_GUIDE_PLANKS) {
+                room.planks.shift();
+            }
+
+            broadcastToRoom(
+                room.name,
+                {
+                    type: "plank_placed",
+                    plank: plankRecord
+                },
+                client.id
+            );
+            return;
+        }
+
+        if (msg.type === "state") {
+            if (typeof msg.room === "string" && msg.room.trim()) {
+                const requestedRoom = msg.room
+                    .trim()
+                    .toLowerCase()
+                    .replace(/[^a-z0-9_-]/g, "")
+                    .slice(0, 16);
+                if (requestedRoom && requestedRoom !== client.room) {
+                    joinClientToRoom(client, requestedRoom);
+                    return;
+                }
+            }
+
+            let accountChanged = false;
+            const acc = client.accountUsername ? accountsDb[client.accountUsername] : null;
+
+            if (!client.accountUsername && typeof msg.name === "string" && msg.name.trim()) {
+                client.state.name = msg.name.trim().slice(0, 16);
+            }
+            if (typeof msg.color === "string" && msg.color.trim()) {
+                const nextColor = msg.color.trim().slice(0, 20);
+                client.state.color = nextColor;
+                if (acc && acc.color !== nextColor) {
+                    acc.color = nextColor;
+                    accountChanged = true;
+                }
+            }
+            if (typeof msg.hat === "string" && msg.hat.trim()) {
+                const nextHat = msg.hat.trim().slice(0, 20);
+                client.state.hat = nextHat;
+                if (acc && acc.hat !== nextHat) {
+                    acc.hat = nextHat;
+                    accountChanged = true;
+                }
+            }
+            if (typeof msg.equippedAccessory === "string" && msg.equippedAccessory.trim()) {
+                const nextAcc = msg.equippedAccessory.trim().slice(0, 30);
+                client.state.equippedAccessory = nextAcc;
+                if (acc && acc.equippedAccessory !== nextAcc) {
+                    acc.equippedAccessory = nextAcc;
+                    accountChanged = true;
+                }
+            }
+            if (accountChanged) {
+                saveJsonFile(ACCOUNTS_FILE, accountsDb);
+            }
+            if (typeof msg.equippedTitle === "string" && msg.equippedTitle.trim()) {
+                client.state.equippedTitle = msg.equippedTitle.trim().slice(0, 50);
+            }
+            if (msg.facing === 1 || msg.facing === -1) {
+                client.state.facing = msg.facing;
+            }
+            if (typeof msg.x === "number" && Number.isFinite(msg.x)) {
+                client.state.x = msg.x;
+            }
+            if (typeof msg.y === "number" && Number.isFinite(msg.y)) {
+                client.state.y = msg.y;
+            }
+            if (typeof msg.isClimbing === "boolean") {
+                client.state.isClimbing = msg.isClimbing;
+            }
+            if (typeof msg.hasGem === "boolean") {
+                client.state.hasGem = msg.hasGem;
+            }
+            if (typeof msg.stamina === "number" && Number.isFinite(msg.stamina)) {
+                client.state.stamina = msg.stamina;
+            }
+            if (typeof msg.maxStamina === "number" && Number.isFinite(msg.maxStamina)) {
+                client.state.maxStamina = msg.maxStamina;
+            }
+
+            broadcastToRoom(
+                client.room,
+                {
+                    type: "player_state",
+                    player: serializeClientState(client)
+                },
+                client.id
+            );
+        } else if (msg.type === "chat") {
+            if (typeof msg.text !== "string") return;
+            const cleanText = msg.text.trim().slice(0, 140);
+            if (!cleanText) return;
+
+            broadcastToRoom(client.room, {
+                type: "chat",
+                senderId: client.id,
+                senderName: client.state.name,
+                senderColor: client.state.color,
+                text: cleanText
+            });
+        } else if (msg.type === "claim_first") {
+            const room = getOrCreateRoom(client.room);
+            if (room.roundClaimed) return;
+            room.roundClaimed = true;
+
+            const winTimeNum = Math.max(0.01, Number(((Date.now() - room.roundStartTime) / 1000).toFixed(2)));
+            const winTime = winTimeNum.toFixed(2);
+            const winnerName = client.state.name;
+            const rotCount = Math.max(1, getRoomRotationCount(room.name));
+            const nextMapIndex = (room.mapIndex + 1) % rotCount;
+
+            let winnerAccountPublic = null;
+            if (client.accountUsername && accountsDb[client.accountUsername]) {
+                const acc = accountsDb[client.accountUsername];
+                acc.firsts = (Number(acc.firsts) || 0) + 1;
+                acc.rounds = (Number(acc.rounds) || 0) + 1;
+                if (acc.bestTime === null || typeof acc.bestTime !== "number" || winTimeNum < acc.bestTime) {
+                    acc.bestTime = winTimeNum;
+                }
+                saveJsonFile(ACCOUNTS_FILE, accountsDb);
+                winnerAccountPublic = getPublicAccountData(acc);
+            }
+
+            for (const other of getRoomClients(room.name)) {
+                if (other.id !== client.id && other.accountUsername && accountsDb[other.accountUsername]) {
+                    const otherAcc = accountsDb[other.accountUsername];
+                    otherAcc.rounds = (Number(otherAcc.rounds) || 0) + 1;
+                    saveJsonFile(ACCOUNTS_FILE, accountsDb);
+                }
+            }
+
+            room.mapIndex = nextMapIndex;
+            room.roundStartTime = Date.now();
+            room.planks = [];
+            const nextGuideId = rotateRoomGuide(room);
+
+            for (const rc of getRoomClients(room.name)) {
+                rc.state.hasGem = false;
+            }
+
+            broadcastToRoom(room.name, {
+                type: "round_won",
+                winnerId: client.id,
+                winnerName,
+                winTime,
+                nextMapIndex,
+                nextGuideId,
+                approvedCustomMaps: approvedMapsDb,
+                account: winnerAccountPublic,
+                leaderboard: getLeaderboardData()
+            });
+
+            room.roundClaimed = false;
+        }
+    });
+
+    ws.on("close", () => {
+        const leftRoomName = client.room;
+        clients.delete(id);
+        broadcastToRoom(leftRoomName, { type: "player_left", id }, id);
+
+        const roomObj = rooms.get(leftRoomName);
+        if (roomObj) {
+            const nextGuide = ensureRoomGuide(roomObj);
+            if (nextGuide) {
+                broadcastToRoom(leftRoomName, { type: "guide_assigned", guideId: nextGuide });
+            }
+        }
+    });
+});
+
+server.listen(PORT, () => {
+    console.log(`Servidor corriendo en http://localhost:${PORT}`);
+});
