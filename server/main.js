@@ -159,8 +159,8 @@ const MAP_MATERIALS = {
         wallStick: true,
         wallSlideMaxSpeed: 68,
         wallGravityMult: 0.25,
-        wallJumpHMult: 1.0,
-        wallJumpVMult: 0.92,
+        wallJumpHMult: 0.85,
+        wallJumpVMult: 0.64,
         friction: 0.92
     },
     bone: {
@@ -172,8 +172,8 @@ const MAP_MATERIALS = {
         wallStick: true,
         wallSlideMaxSpeed: 95,
         wallGravityMult: 0.35,
-        wallJumpHMult: 1.05,
-        wallJumpVMult: 0.92,
+        wallJumpHMult: 0.95,
+        wallJumpVMult: 0.72,
         friction: 1
     },
     chocolate: {
@@ -185,8 +185,8 @@ const MAP_MATERIALS = {
         wallStick: true,
         wallSlideMaxSpeed: 48,
         wallGravityMult: 0.2,
-        wallJumpHMult: 1.05,
-        wallJumpVMult: 0.84,
+        wallJumpHMult: 0.8,
+        wallJumpVMult: 0.60,
         friction: 0.96
     },
     ice: {
@@ -198,8 +198,8 @@ const MAP_MATERIALS = {
         wallStick: false,
         wallSlideMaxSpeed: 180,
         wallGravityMult: 0.65,
-        wallJumpHMult: 1.05,
-        wallJumpVMult: 0.94,
+        wallJumpHMult: 0.95,
+        wallJumpVMult: 0.72,
         friction: 0.14
     },
     bounce: {
@@ -982,7 +982,7 @@ function ensureEditorBarUi() {
     const statusSpan = document.createElement("span");
     statusSpan.id = "mapStudioStatus";
     statusSpan.style.cssText = "color:#94a3b8;font-size:11px;";
-    statusSpan.textContent = "Chocolate 🍫: pegado al mantener dirección; salto corto al saltar. Madera: corre/cae suave.";
+    statusSpan.textContent = "Chocolate 🍫: escalada controlada al sostener y saltar. Madera: salto medido.";
 
     topRow.appendChild(leftGroup);
     topRow.appendChild(statusSpan);
@@ -1416,7 +1416,7 @@ function setEditorMode(enabled) {
     updateStudioStatus(
         editorActive
             ? "Editor activo: arrastra para crear bloques/zonas o clic para ubicar Inicio/Pan/Casita."
-            : "Chocolate 🍫: pegado al mantener dirección; salto corto al saltar. Madera: corre/cae suave."
+            : "Chocolate 🍫: escalada controlada al sostener y saltar. Madera: salto medido."
     );
 }
 
@@ -3986,12 +3986,12 @@ function stepRunner(runner, controls, dt) {
         activeWallSide !== 0 &&
         (runner.wallJumpCooldown || 0) <= 0;
 
-    const canStandardWallJump =
+    const canWallClimbOrJump =
         wallInfo.id !== "chocolate" &&
         !runner.onGround &&
         activeWallSide !== 0 &&
         (runner.wallJumpCooldown || 0) <= 0 &&
-        pushingAwayFromWall;
+        (holdingIntoWall || pushingAwayFromWall);
 
     if (runner.jumpBufferTimer > 0 && runner.coyoteTimer > 0) {
         runner.vy = -runner.jumpForce;
@@ -4016,13 +4016,13 @@ function stepRunner(runner, controls, dt) {
             }
         );
     } else if (runner.jumpBufferTimer > 0 && canChocolateClimbJump) {
-        // Impulso corto y controlado en chocolate para no dispararse todo arriba de golpe
+        // Escalada firme y controlada sobre chocolate sin salir disparado de golpe
         const climbDir = controls.dir !== 0 ? controls.dir : activeWallSide;
-        runner.vy = -runner.jumpForce * 0.36;
-        runner.vx = climbDir * runner.speed * 0.65;
+        runner.vy = -runner.jumpForce * 0.60;
+        runner.vx = climbDir * runner.speed * 0.55;
         runner.facing = climbDir;
-        runner.wallJumpLock = 0.05;
-        runner.wallJumpCooldown = 0.16;
+        runner.wallJumpLock = 0.03;
+        runner.wallJumpCooldown = 0.11;
         runner.touchingWall = 0;
         runner.standingPlatform = null;
         runner.jumpBufferTimer = 0;
@@ -4041,19 +4041,28 @@ function stepRunner(runner, controls, dt) {
                 spreadAngle: Math.PI * 0.5
             }
         );
-    } else if (runner.jumpBufferTimer > 0 && canStandardWallJump) {
-        const kickDir = -activeWallSide;
-        const hMult = wallInfo.wallJumpHMult || 1.05;
-        const vMult = wallInfo.wallJumpVMult || 0.92;
+    } else if (runner.jumpBufferTimer > 0 && canWallClimbOrJump) {
+        const vMult = wallInfo.wallJumpVMult || 0.64;
+        const hMult = wallInfo.wallJumpHMult || 0.85;
 
-        runner.vy = -runner.jumpForce * vMult;
-        runner.vx = kickDir * runner.speed * hMult;
-        runner.facing = kickDir;
-        runner.wallJumpLock = 0.09;
-        runner.wallJumpCooldown = 0.14;
+        if (holdingIntoWall) {
+            runner.vy = -runner.jumpForce * vMult;
+            runner.vx = activeWallSide * runner.speed * 0.45;
+            runner.facing = activeWallSide;
+            runner.wallJumpLock = 0.04;
+            runner.wallJumpCooldown = 0.14;
+        } else {
+            const kickDir = -activeWallSide;
+            runner.vy = -runner.jumpForce * vMult;
+            runner.vx = kickDir * runner.speed * hMult;
+            runner.facing = kickDir;
+            runner.wallJumpLock = 0.09;
+            runner.wallJumpCooldown = 0.14;
+            runner.lastWallSide = 0;
+            runner.wallCoyoteTimer = 0;
+        }
+
         runner.touchingWall = 0;
-        runner.lastWallSide = 0;
-        runner.wallCoyoteTimer = 0;
         runner.standingPlatform = null;
         runner.jumpBufferTimer = 0;
     }
