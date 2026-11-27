@@ -322,8 +322,14 @@ function serializeClientState(client) {
 }
 
 function joinClientToRoom(client, targetRoomName) {
+    const cleanTarget = String(targetRoomName || "sala-1")
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9_-]/g, "")
+        .slice(0, 16) || "sala-1";
+
     const prevRoomName = client.room;
-    const nextRoom = getOrCreateRoom(targetRoomName);
+    const nextRoom = getOrCreateRoom(cleanTarget);
 
     if (prevRoomName && prevRoomName !== nextRoom.name) {
         broadcastToRoom(prevRoomName, { type: "player_left", id: client.id }, client.id);
@@ -338,6 +344,9 @@ function joinClientToRoom(client, targetRoomName) {
 
     client.room = nextRoom.name;
     client.state.hasGem = false;
+    client.state.x = 110;
+    client.state.y = 340;
+    client.state.isClimbing = false;
 
     const rotCount = getRoomRotationCount(nextRoom.name);
     if (rotCount > 0) {
@@ -654,7 +663,6 @@ wss.on("connection", (ws) => {
             return;
         }
 
-        // 1) El jugador registra su comprobante de Nequi Negocios -> queda PENDIENTE de revisión del admin
         if (msg.type === "nequi_payment_submit") {
             if (!client.accountUsername || !accountsDb[client.accountUsername]) {
                 ws.send(
@@ -724,7 +732,6 @@ wss.on("connection", (ws) => {
             };
             persistNequiOrder(duplicateKey);
 
-            // Notificar en tiempo real a Camilo si está conectado
             notifyAdmins({
                 type: "nequi_orders_updated",
                 systemMessage: `💜 Pago Nequi pendiente de "${client.accountUsername}": $${pkg.cop.toLocaleString("es-CO")} COP (${pkg.gems} 💎) • Comprobante: ${receiptCode}`,
@@ -744,7 +751,6 @@ wss.on("connection", (ws) => {
             return;
         }
 
-        // 2) Camilo (admin) aprueba o rechaza el pago Nequi tras verificar en Nequi Negocios
         if (msg.type === "moderate_nequi_order") {
             if (!client.accountUsername || String(client.accountUsername).toLowerCase() !== ADMIN_USERNAME) {
                 return;
@@ -776,7 +782,6 @@ wss.on("connection", (ws) => {
                     targetAcc.gems = (Number(targetAcc.gems) || 0) + (Number(order.gems) || 0);
                     persistAccount(order.username);
 
-                    // Si el jugador está conectado ahora mismo, actualizar su saldo en vivo
                     for (const c of clients.values()) {
                         if (c.ws.readyState === WebSocket.OPEN && c.accountUsername === order.username) {
                             c.ws.send(
@@ -995,18 +1000,6 @@ wss.on("connection", (ws) => {
         }
 
         if (msg.type === "state") {
-            if (typeof msg.room === "string" && msg.room.trim()) {
-                const requestedRoom = msg.room
-                    .trim()
-                    .toLowerCase()
-                    .replace(/[^a-z0-9_-]/g, "")
-                    .slice(0, 16);
-                if (requestedRoom && requestedRoom !== client.room) {
-                    joinClientToRoom(client, requestedRoom);
-                    return;
-                }
-            }
-
             let accountChanged = false;
             const acc = client.accountUsername ? accountsDb[client.accountUsername] : null;
 

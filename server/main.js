@@ -4100,7 +4100,6 @@ function stepRunner(runner, controls, dt) {
         (runner.touchingWall !== 0 || runner.wallCoyoteTimer > 0) &&
         controls.dir === -activeWallSide;
 
-    // Evita que pulsar "arriba" dispare una subida rápida automática en chocolate
     runner.isClimbing =
         !runner.onGround &&
         !isIceWallNoClimb &&
