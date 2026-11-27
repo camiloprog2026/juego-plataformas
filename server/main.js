@@ -2786,6 +2786,32 @@ if (logoutTopBtn) {
     logoutTopBtn.addEventListener("click", performLogout);
 }
 
+function resetRoomStateForSwitch(nextRoom, guideId = null) {
+    currentRoom = nextRoom || "sala-1";
+    currentMode = resolveModeForRoom(currentRoom);
+    currentGuideId = guideId;
+
+    remotePlayers.clear();
+    guidePlanks = [];
+    particles = [];
+    claimedThisRound = false;
+    breadCollectedThisRound = false;
+    roundDeaths = 0;
+    roundTime = 0;
+    statusMessage = "";
+
+    if (roomSelect) {
+        const knownOption = Array.from(roomSelect.options).some((opt) => opt.value === currentRoom);
+        if (knownOption) {
+            roomSelect.value = currentRoom;
+        }
+    }
+
+    refreshApprovedMapSelector();
+    updateHudSummary();
+    renderRoster();
+}
+
 function requestJoinRoom(targetRoom) {
     const cleaned = String(targetRoom || "sala-1")
         .trim()
@@ -2794,14 +2820,15 @@ function requestJoinRoom(targetRoom) {
         .slice(0, 16);
     const finalRoom = cleaned || "sala-1";
 
+    if (finalRoom === currentRoom && socket && socket.readyState === WebSocket.OPEN) {
+        return;
+    }
+
     if (socket && socket.readyState === WebSocket.OPEN) {
         socket.send(JSON.stringify({ type: "join_room", room: finalRoom }));
     } else {
-        currentRoom = finalRoom;
-        currentGuideId = resolveModeForRoom(finalRoom).id === "guia" ? mySocketId : null;
-        refreshApprovedMapSelector();
+        resetRoomStateForSwitch(finalRoom, resolveModeForRoom(finalRoom).id === "guia" ? mySocketId : null);
         loadMap(0);
-        renderRoster();
     }
 }
 
@@ -3718,35 +3745,30 @@ try {
                 profile.username = `Perrito_${mySocketId}`;
                 player.name = profile.username;
             }
-            currentRoom = msg.room || "sala-1";
-            currentMode = resolveModeForRoom(currentRoom);
-            currentGuideId = msg.guideId || null;
-            if (roomSelect) {
-                roomSelect.value = ["sala-1", "sala-2", "sala-3", "sala-4"].includes(currentRoom)
-                    ? currentRoom
-                    : "sala-1";
-            }
 
-            refreshApprovedMapSelector();
+            resetRoomStateForSwitch(msg.room || "sala-1", msg.guideId || null);
+
             if (chatMessages) chatMessages.innerHTML = "";
             appendSystemMessage(`Conectado a [${currentRoom}] — Modo: ${currentMode.label}.`);
 
-            remotePlayers.clear();
             for (const p of msg.players || []) {
                 if (p.id !== mySocketId) {
                     upsertRemotePlayer(p);
                 }
             }
+
             loadMap(msg.mapIndex ?? 0);
+
             if (Array.isArray(msg.planks)) {
                 for (const plank of msg.planks) {
                     addGuidePlankToWorld(plank);
                 }
             }
+
             roundTime = Number(msg.roundElapsed) || 0;
             updateMovingPlatforms();
-            updateHudSummary();
             renderRoster();
+
             if (isLocalPlayerGuide()) {
                 appendSystemMessage("🛡️ ¡Eres el Guía de esta ronda! Haz clic o presiona Q para colocar puentes.");
             }
