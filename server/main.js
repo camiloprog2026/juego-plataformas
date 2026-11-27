@@ -260,6 +260,18 @@ const GAME_MODES = {
 
 let currentMode = GAME_MODES.clasico;
 
+function cloneMapSnapshot(mapObj) {
+    return {
+        ...mapObj,
+        spawn: { ...(mapObj.spawn || { x: 80, y: 340 }) },
+        goal: { ...(mapObj.goal || { x: 706, y: 326, width: 42, height: 54 }) },
+        gem: { ...(mapObj.gem || { x: 400, y: 210, width: 28, height: 20 }) },
+        solids: (mapObj.solids || []).map((s) => ({ ...s })),
+        hazards: (mapObj.hazards || []).map((h) => ({ ...h })),
+        springs: (mapObj.springs || []).map((sp) => ({ ...sp }))
+    };
+}
+
 function resolveModeForRoom(roomName) {
     const normalized = String(roomName || "").toLowerCase();
     if (normalized.includes("sprint") || normalized === "sala-2") {
@@ -869,16 +881,10 @@ function getCurrentPlayerIdentity() {
 function upsertMyCreatedMap(mapObj) {
     if (!mapObj || !mapObj.id) return;
     const idx = myCreatedMaps.findIndex((m) => m.id === mapObj.id);
-    const copy = {
+    const copy = cloneMapSnapshot({
         ...mapObj,
-        author: mapObj.author || getCurrentPlayerIdentity(),
-        solids: (mapObj.solids || []).map((s) => ({ ...s })),
-        hazards: (mapObj.hazards || []).map((h) => ({ ...h })),
-        springs: (mapObj.springs || []).map((sp) => ({ ...sp })),
-        spawn: { ...(mapObj.spawn || { x: 80, y: 340 }) },
-        goal: { ...(mapObj.goal || { x: 706, y: 326, width: 42, height: 54 }) },
-        gem: { ...(mapObj.gem || { x: 400, y: 210, width: 28, height: 20 }) }
-    };
+        author: mapObj.author || getCurrentPlayerIdentity()
+    });
     if (idx >= 0) {
         myCreatedMaps[idx] = copy;
     } else {
@@ -1292,15 +1298,7 @@ function renderMyMapsList() {
         editBtn.className = "studio-btn";
         editBtn.textContent = "Editar";
         editBtn.addEventListener("click", () => {
-            editorDraft = {
-                ...m,
-                solids: (m.solids || []).map((s) => ({ ...s })),
-                hazards: (m.hazards || []).map((h) => ({ ...h })),
-                springs: (m.springs || []).map((sp) => ({ ...sp })),
-                spawn: { ...(m.spawn || { x: 80, y: 340 }) },
-                goal: { ...(m.goal || { x: 706, y: 326, width: 42, height: 54 }) },
-                gem: { ...(m.gem || { x: 400, y: 210, width: 28, height: 20 }) }
-            };
+            editorDraft = cloneMapSnapshot(m);
             setEditorMode(true);
             const nameInput = document.getElementById("editorMapNameInput");
             if (nameInput) nameInput.value = editorDraft.name;
@@ -1312,7 +1310,7 @@ function renderMyMapsList() {
         resendBtn.className = "studio-btn warn";
         resendBtn.textContent = "Enviar";
         resendBtn.addEventListener("click", () => {
-            editorDraft = { ...m };
+            editorDraft = cloneMapSnapshot(m);
             submitDraftMapForApproval();
         });
 
@@ -4862,3 +4860,129 @@ function loop(now) {
 }
 
 requestAnimationFrame(loop);
+
+// --- Escena animada de fondo para el login (#tfdLoginCanvas) ---
+(function initTfdLoginScene() {
+    const loginCanvas = document.getElementById("tfdLoginCanvas");
+    if (!loginCanvas) return;
+    const lctx = loginCanvas.getContext("2d");
+    if (!lctx) return;
+
+    let t = 0;
+    let lastTs = performance.now();
+
+    function drawLoginFrame(now) {
+        const dt = Math.min((now - lastTs) / 1000, 0.05);
+        lastTs = now;
+
+        const modalIsOpen = authModal && authModal.classList.contains("open");
+        if (modalIsOpen) {
+            t += dt;
+
+            const w = loginCanvas.width;
+            const h = loginCanvas.height;
+            const groundY = h - 96;
+
+            const skyGrad = lctx.createLinearGradient(0, 0, 0, groundY);
+            skyGrad.addColorStop(0, "#5bb5e5");
+            skyGrad.addColorStop(1, "#bfe8fa");
+            lctx.fillStyle = skyGrad;
+            lctx.fillRect(0, 0, w, groundY);
+
+            lctx.fillStyle = "#fde047";
+            lctx.beginPath();
+            lctx.arc(w - 130, 92, 34, 0, Math.PI * 2);
+            lctx.fill();
+
+            lctx.fillStyle = "rgba(255, 255, 255, 0.88)";
+            const clouds = [
+                { baseX: 360, y: 85, s: 1.0, speed: 14 },
+                { baseX: 620, y: 135, s: 0.78, speed: 9 },
+                { baseX: 790, y: 68, s: 0.9, speed: 12 }
+            ];
+            for (const c of clouds) {
+                const cx = ((c.baseX + t * c.speed) % (w + 180)) - 90;
+                lctx.beginPath();
+                lctx.arc(cx, c.y, 22 * c.s, 0, Math.PI * 2);
+                lctx.arc(cx + 18 * c.s, c.y - 6 * c.s, 26 * c.s, 0, Math.PI * 2);
+                lctx.arc(cx + 38 * c.s, c.y, 20 * c.s, 0, Math.PI * 2);
+                lctx.fill();
+            }
+
+            lctx.fillStyle = "#56ab54";
+            lctx.beginPath();
+            lctx.moveTo(0, groundY);
+            lctx.quadraticCurveTo(420, groundY - 75, w, groundY - 22);
+            lctx.lineTo(w, groundY);
+            lctx.closePath();
+            lctx.fill();
+
+            lctx.fillStyle = "#3d8b37";
+            lctx.fillRect(0, groundY, w, h - groundY);
+            lctx.fillStyle = "#52b748";
+            lctx.fillRect(0, groundY, w, 10);
+
+            const ballRadius = 24;
+            const ballX = 565 + Math.sin(t * 1.4) * 115;
+            const ballY = groundY - ballRadius;
+            const ballAngle = Math.sin(t * 1.4) * 3.2;
+
+            lctx.save();
+            lctx.translate(ballX, ballY);
+            lctx.rotate(ballAngle);
+            lctx.fillStyle = "#f8fafc";
+            lctx.beginPath();
+            lctx.arc(0, 0, ballRadius, 0, Math.PI * 2);
+            lctx.fill();
+            lctx.strokeStyle = "#1e293b";
+            lctx.lineWidth = 2;
+            lctx.stroke();
+
+            lctx.fillStyle = "#ef4444";
+            lctx.beginPath();
+            lctx.arc(0, -8, 8, 0, Math.PI * 2);
+            lctx.fill();
+            lctx.restore();
+
+            const fur = (typeof profile !== "undefined" && profile.color) ? profile.color : "#b46535";
+            const dogX = ballX;
+            const dogY = ballY - ballRadius - 12 + Math.abs(Math.sin(t * 5.6)) * -3;
+
+            lctx.save();
+            lctx.translate(dogX, dogY);
+
+            lctx.strokeStyle = fur;
+            lctx.lineWidth = 4;
+            lctx.lineCap = "round";
+            lctx.beginPath();
+            lctx.moveTo(-12, 2);
+            lctx.quadraticCurveTo(-20, -6 + Math.sin(t * 10) * 4, -22, -13);
+            lctx.stroke();
+
+            lctx.fillStyle = fur;
+            lctx.beginPath();
+            lctx.roundRect(-12, -4, 24, 13, 6);
+            lctx.fill();
+
+            lctx.beginPath();
+            lctx.arc(10, -7, 9, 0, Math.PI * 2);
+            lctx.fill();
+
+            lctx.fillStyle = fur;
+            lctx.beginPath();
+            lctx.ellipse(6, -5, 4, 7, 0.35, 0, Math.PI * 2);
+            lctx.fill();
+
+            lctx.fillStyle = "#0f172a";
+            lctx.beginPath();
+            lctx.arc(13, -8.5, 2.2, 0, Math.PI * 2);
+            lctx.fill();
+
+            lctx.restore();
+        }
+
+        requestAnimationFrame(drawLoginFrame);
+    }
+
+    requestAnimationFrame(drawLoginFrame);
+})();

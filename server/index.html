@@ -1,9 +1,9 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="es">
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Perrito & Pan — Plataformas Multijugador</title>
+    <title>TransforDogs — Plataformas Multijugador</title>
     <style>
         *, *::before, *::after {
             box-sizing: border-box;
@@ -12,38 +12,44 @@
         body {
             margin: 0;
             padding: 16px;
-            background: #0b0f17;
-            color: #e2e8f0;
-            font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-        }
-
-        .app-shell {
-            max-width: 1160px;
-            margin: 0 auto;
+            font-family: system-ui, -apple-system, sans-serif;
+            background: #121821;
+            color: #f1f5f9;
             display: flex;
             flex-direction: column;
+            align-items: center;
             gap: 12px;
+            min-height: 100vh;
         }
 
-        .top-bar {
+        h1 {
+            margin: 0;
+            font-size: 20px;
+            color: #38bdf8;
+        }
+
+        .topbar {
+            width: 100%;
+            max-width: 1120px;
             display: flex;
             flex-wrap: wrap;
             align-items: center;
             justify-content: space-between;
-            gap: 12px;
-            background: #111827;
-            border: 1px solid #1f2937;
-            border-radius: 8px;
+            gap: 10px;
+            background: #1b2432;
             padding: 10px 14px;
+            border-radius: 8px;
+            border: 1px solid #2d3b50;
         }
 
-        #hudSummary {
+        .hud-summary {
+            font-size: 13px;
+            color: #cbd5e1;
             font-weight: 600;
-            font-size: 14px;
-            color: #f8fafc;
         }
 
-        .room-controls {
+        .room-controls,
+        .action-buttons {
             display: flex;
             flex-wrap: wrap;
             align-items: center;
@@ -53,33 +59,27 @@
         select,
         input[type="text"],
         input[type="password"] {
-            background: #0f172a;
-            color: #f8fafc;
-            border: 1px solid #334155;
-            border-radius: 6px;
             padding: 7px 10px;
+            border-radius: 6px;
+            border: 1px solid #3b4d68;
+            background: #0f151e;
+            color: #f8fafc;
             font-size: 13px;
-            outline: none;
         }
 
-            select:focus,
-            input:focus {
-                border-color: #38bdf8;
-            }
-
         button {
-            background: #2563eb;
-            color: #ffffff;
-            border: none;
-            border-radius: 6px;
             padding: 7px 12px;
-            font-size: 13px;
+            border-radius: 6px;
+            border: none;
+            background: #0284c7;
+            color: #fff;
             font-weight: 600;
+            font-size: 13px;
             cursor: pointer;
         }
 
             button:hover {
-                background: #1d4ed8;
+                background: #0369a1;
             }
 
             button.secondary {
@@ -91,249 +91,160 @@
                 }
 
             button.danger {
-                background: #be123c;
+                background: #991b1b;
             }
 
                 button.danger:hover {
-                    background: #9f1239;
+                    background: #7f1d1d;
                 }
 
-            button.nequi-btn {
-                background: #7e22ce;
-            }
-
-                button.nequi-btn:hover {
-                    background: #6b21a8;
-                }
-
-            button.approve-btn {
-                background: #059669;
-                padding: 5px 10px;
-                font-size: 12px;
-            }
-
-                button.approve-btn:hover {
-                    background: #047857;
-                }
-
-            button.reject-btn {
-                background: #be123c;
-                padding: 5px 10px;
-                font-size: 12px;
-            }
-
-                button.reject-btn:hover {
-                    background: #9f1239;
-                }
-
-        a.nequi-link-btn {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            background: #9333ea;
-            color: #ffffff;
-            text-decoration: none;
-            border-radius: 6px;
-            padding: 7px 12px;
-            font-size: 12px;
-            font-weight: 700;
-        }
-
-            a.nequi-link-btn:hover {
-                background: #7e22ce;
-            }
-
-        button.equip-btn {
-            background: #0f766e;
-            padding: 5px 10px;
-            font-size: 11px;
-        }
-
-            button.equip-btn:hover {
-                background: #0d9488;
-            }
-
-            button.equip-btn.equipped {
-                background: #1e3a8a;
-                color: #bae6fd;
-                cursor: default;
-            }
-
-        .main-stage {
+        .main-layout {
+            width: 100%;
+            max-width: 1120px;
             display: grid;
-            grid-template-columns: 800px 1fr;
+            grid-template-columns: minmax(0, 800px) minmax(240px, 1fr);
             gap: 14px;
             align-items: start;
         }
 
-        .left-column {
-            display: flex;
-            flex-direction: column;
-            gap: 12px;
-            min-width: 0;
+        @media (max-width: 980px) {
+            .main-layout {
+                grid-template-columns: 1fr;
+            }
         }
 
-        .right-column {
+        #leftColumn {
             display: flex;
             flex-direction: column;
             gap: 10px;
-            min-width: 0;
         }
 
-        .canvas-stage {
+        #canvasStage {
             position: relative;
-            width: 800px;
-            height: 450px;
-            background: #1e2430;
-            border: 1px solid #334155;
-            border-radius: 8px;
-            overflow: hidden;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-        }
-
-        canvas#game {
             width: 100%;
-            height: 100%;
-            background: #1e2430;
-            display: block;
+            max-width: 800px;
+            background: #1b2432;
+            border-radius: 8px;
+            border: 2px solid #334155;
+            overflow: hidden;
         }
 
-        .fullscreen-btn {
+        #game {
+            display: block;
+            width: 100%;
+            height: auto;
+            background: #1b2432;
+        }
+
+        #fullscreenBtn {
             position: absolute;
             right: 10px;
             bottom: 10px;
-            z-index: 15;
             width: 34px;
             height: 34px;
             padding: 0;
             display: inline-flex;
             align-items: center;
             justify-content: center;
+            border-radius: 7px;
             background: rgba(15, 23, 42, 0.78);
             border: 1px solid rgba(148, 163, 184, 0.45);
-            border-radius: 7px;
             color: #f8fafc;
-            opacity: 0.85;
-            transition: opacity 0.15s ease, background 0.15s ease, transform 0.15s ease;
+            z-index: 10;
         }
 
-            .fullscreen-btn:hover {
-                opacity: 1;
-                background: rgba(30, 41, 59, 0.95);
-                transform: scale(1.04);
+            #fullscreenBtn:hover {
+                background: rgba(2, 132, 199, 0.9);
+                border-color: #7dd3fc;
             }
 
-            .fullscreen-btn svg {
-                width: 18px;
-                height: 18px;
-                display: block;
-            }
-
-        .canvas-stage:fullscreen,
-        .canvas-stage.pseudo-fullscreen {
-            position: fixed;
-            inset: 0;
-            width: 100vw;
-            height: 100vh;
-            max-width: none;
-            max-height: none;
-            border: none;
-            border-radius: 0;
-            z-index: 90;
-            background: #0b0f17;
+        #rightColumn {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
         }
 
-            .canvas-stage:fullscreen canvas#game,
-            .canvas-stage.pseudo-fullscreen canvas#game {
-                width: min(100vw, calc(100vh * (16 / 9)));
-                height: min(100vh, calc(100vw * (9 / 16)));
-                border: 1px solid #1e293b;
-            }
-
-        .roster-panel {
-            background: #111827;
-            border: 1px solid #1f2937;
+        .panel {
+            background: #1b2432;
+            border: 1px solid #2d3b50;
             border-radius: 8px;
             padding: 12px;
         }
 
-        #rosterTitle {
-            margin: 0 0 10px;
-            font-size: 15px;
-            color: #93c5fd;
-            border-bottom: 1px solid #1f2937;
-            padding-bottom: 8px;
-        }
+            .panel h2 {
+                margin: 0 0 8px 0;
+                font-size: 14px;
+                color: #7dd3fc;
+            }
 
-        #rosterList {
+        .roster-list {
             list-style: none;
             margin: 0;
             padding: 0;
             display: flex;
             flex-direction: column;
-            gap: 8px;
+            gap: 6px;
+            max-height: 180px;
+            overflow-y: auto;
         }
 
         .roster-item {
             display: flex;
-            align-items: center;
             justify-content: space-between;
-            background: #1e293b;
-            padding: 8px 10px;
+            align-items: center;
+            padding: 6px 8px;
             border-radius: 6px;
+            background: #121821;
             font-size: 13px;
             cursor: pointer;
         }
 
             .roster-item:hover {
-                background: #273549;
+                background: #1e293b;
             }
 
         .roster-name {
             display: flex;
             align-items: center;
-            gap: 8px;
+            gap: 7px;
             overflow: hidden;
             text-overflow: ellipsis;
             white-space: nowrap;
         }
 
         .color-dot {
-            width: 10px;
-            height: 10px;
+            width: 11px;
+            height: 11px;
             border-radius: 50%;
+            display: inline-block;
             flex-shrink: 0;
         }
 
         .roster-firsts {
+            color: #facc15;
             font-weight: 700;
-            color: #fbbf24;
+            font-size: 12px;
             margin-left: 8px;
+            flex-shrink: 0;
         }
 
-        .chat-panel {
-            background: #111827;
-            border: 1px solid #1f2937;
-            border-radius: 8px;
-            padding: 12px;
-            display: flex;
-            flex-direction: column;
-            gap: 10px;
-        }
-
-        #chatMessages {
-            height: 130px;
+        .chat-messages {
+            height: 180px;
             overflow-y: auto;
-            background: #0b132b;
-            border: 1px solid #1e293b;
-            border-radius: 6px;
-            padding: 8px 10px;
-            font-size: 13px;
             display: flex;
             flex-direction: column;
-            gap: 4px;
+            gap: 5px;
+            background: #121821;
+            border: 1px solid #283548;
+            border-radius: 6px;
+            padding: 8px;
+            margin-bottom: 8px;
+            font-size: 13px;
+        }
+
+        .chat-line {
+            line-height: 1.35;
+            word-break: break-word;
         }
 
         .chat-system {
@@ -341,24 +252,33 @@
             font-style: italic;
         }
 
-        #chatForm {
+        .chat-form {
             display: flex;
-            gap: 8px;
+            gap: 6px;
         }
 
-        #chatInput {
-            flex: 1;
+            .chat-form input {
+                flex: 1;
+                min-width: 0;
+            }
+
+        .hint {
+            margin: 0;
+            font-size: 12px;
+            color: #94a3b8;
+            text-align: center;
         }
 
+        /* Modales generales */
         .modal-backdrop {
             position: fixed;
             inset: 0;
-            background: rgba(2, 6, 23, 0.8);
+            background: rgba(9, 13, 20, 0.82);
             display: none;
             align-items: center;
             justify-content: center;
             padding: 16px;
-            z-index: 120;
+            z-index: 50;
         }
 
             .modal-backdrop.open {
@@ -367,161 +287,311 @@
 
         .modal-card {
             width: 100%;
-            max-width: 390px;
-            background: #111827;
-            border: 1px solid #334155;
+            max-width: 440px;
+            background: #1b2432;
+            border: 1px solid #384b66;
             border-radius: 10px;
             padding: 18px;
             display: flex;
             flex-direction: column;
             gap: 12px;
+            box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+            max-height: 88vh;
+            overflow-y: auto;
         }
 
-            .modal-card h2,
-            .modal-card h3 {
+            .modal-card h2 {
                 margin: 0;
-                font-size: 17px;
+                font-size: 18px;
+                color: #38bdf8;
             }
 
-        .field {
+        /* Estilo especial estilo Transformice / TransforDogs para #authModal */
+        #authModal.modal-backdrop.open {
+            background: rgba(6, 12, 20, 0.72);
+            padding: 12px;
+        }
+
+        #authModal .tfd-scene {
+            position: relative;
+            width: 100%;
+            max-width: 900px;
+            aspect-ratio: 900 / 520;
+            border-radius: 12px;
+            overflow: hidden;
+            border: 3px solid #2b4356;
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.65);
+            background: #3d8b37;
+        }
+
+        #tfdLoginCanvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        #authModal .tfd-tree-panel {
+            position: absolute;
+            left: 4.5%;
+            top: 6%;
+            bottom: 6%;
+            width: min(370px, 44%);
+            background: linear-gradient(180deg, #8a562c 0%, #6d411e 100%);
+            border: 3px solid #3e220d;
+            border-radius: 18px;
+            padding: 18px 20px;
             display: flex;
             flex-direction: column;
-            gap: 5px;
+            justify-content: space-between;
+            gap: 10px;
+            color: #fff8eb;
+            box-shadow: inset 0 2px 0 rgba(255, 224, 178, 0.25), 0 10px 24px rgba(0, 0, 0, 0.45);
+            overflow-y: auto;
+        }
+
+        #authModal .tfd-header {
+            text-align: center;
+            border-bottom: 2px solid rgba(62, 34, 13, 0.55);
+            padding-bottom: 8px;
+        }
+
+        #authModal #authTitle {
+            margin: 0;
+            font-size: clamp(19px, 2.4vw, 25px);
+            font-weight: 800;
+            letter-spacing: 0.4px;
+            color: #ffe28a;
+            text-shadow: 0 2px 0 #3e220d;
+        }
+
+        #authModal .tfd-subtitle {
+            margin: 3px 0 0 0;
+            font-size: 12px;
+            color: #f5deb3;
+        }
+
+        #authModal .tfd-form-fields {
+            display: flex;
+            flex-direction: column;
+            gap: 9px;
+        }
+
+        #authModal .field {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+            font-size: 12px;
+            color: #ffe8bd;
+            font-weight: 600;
+        }
+
+        #authModal input[type="text"],
+        #authModal input[type="password"] {
+            background: #2b180a;
+            border: 2px solid #4a2a12;
+            color: #fff8eb;
+            border-radius: 7px;
+            padding: 7px 10px;
             font-size: 13px;
         }
 
-        .auth-error {
-            color: #fb7185;
+            #authModal input[type="text"]:focus,
+            #authModal input[type="password"]:focus {
+                outline: none;
+                border-color: #fbbf24;
+            }
+
+        #authModal .tfd-actions {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+        }
+
+        #authModal #loginBtn {
+            background: #16a34a;
+            border: 2px solid #14532d;
+            color: #ffffff;
+        }
+
+            #authModal #loginBtn:hover {
+                background: #15803d;
+            }
+
+        #authModal #registerBtn {
+            background: #0284c7;
+            border: 2px solid #0c4a6e;
+            color: #ffffff;
+        }
+
+            #authModal #registerBtn:hover {
+                background: #0369a1;
+            }
+
+        #authModal #guestBtn {
+            grid-column: 1 / -1;
+            background: #475569;
+            border: 2px solid #1e293b;
+            color: #f8fafc;
+        }
+
+            #authModal #guestBtn:hover {
+                background: #64748b;
+            }
+
+        #authModal .tfd-footer-note {
+            font-size: 11px;
+            text-align: center;
+            color: #f3d5a5;
+            line-height: 1.3;
+        }
+
+        .error-text {
+            min-height: 18px;
             font-size: 12px;
-            min-height: 16px;
+            color: #fca5a5;
+            font-weight: 600;
         }
 
         .modal-actions {
             display: flex;
             flex-wrap: wrap;
-            gap: 8px;
             justify-content: flex-end;
+            gap: 8px;
             margin-top: 4px;
         }
 
         .stats-grid {
             display: grid;
-            grid-template-columns: repeat(2, 1fr);
+            grid-template-columns: 1fr 1fr;
             gap: 8px;
-            background: #0f172a;
+            background: #121821;
             padding: 10px;
             border-radius: 6px;
             font-size: 13px;
         }
 
-        .titles-list,
-        .ranking-list,
-        .shop-list {
-            max-height: 330px;
-            overflow-y: auto;
+        .titles-list {
             display: flex;
             flex-direction: column;
             gap: 6px;
+            max-height: 56vh;
+            overflow-y: auto;
             padding-right: 4px;
         }
 
         .title-row {
             display: flex;
-            align-items: center;
             justify-content: space-between;
+            align-items: center;
             gap: 10px;
-            background: #0f172a;
-            border: 1px solid #1e293b;
-            border-radius: 6px;
             padding: 8px 10px;
+            border-radius: 6px;
+            background: #121821;
+            border: 1px solid #263347;
             font-size: 13px;
         }
 
             .title-row.unlocked {
-                border-color: #065f46;
+                border-color: #0ea5e9;
+                background: #132235;
             }
 
             .title-row.current {
-                border-color: #38bdf8;
-                background: #132238;
+                border-color: #facc15;
+                background: #222015;
             }
 
             .title-row.mythic {
                 border-color: #f59e0b;
-                background: linear-gradient(90deg, rgba(120, 53, 15, 0.45), rgba(30, 41, 59, 0.95));
-                box-shadow: 0 0 12px rgba(245, 158, 11, 0.25);
+                background: linear-gradient(90deg, #2a1d12 0%, #182232 100%);
             }
 
         .title-req {
+            font-size: 12px;
             font-weight: 700;
-            color: #fbbf24;
+            color: #facc15;
             white-space: nowrap;
         }
 
         .title-badge {
             font-size: 11px;
-            color: #94a3b8;
+            font-weight: 700;
+            padding: 2px 7px;
+            border-radius: 999px;
+            background: #334155;
+            color: #cbd5e1;
             white-space: nowrap;
         }
 
-        .ranking-banner {
-            background: #0f172a;
-            border: 1px solid #1e3a8a;
-            border-radius: 8px;
-            padding: 10px 12px;
-            font-size: 13px;
-            display: flex;
-            flex-direction: column;
-            gap: 4px;
+        .title-row.unlocked .title-badge {
+            background: #0369a1;
+            color: #e0f2fe;
         }
 
-        .ranking-pos-highlight {
-            font-size: 15px;
-            font-weight: 700;
-            color: #38bdf8;
+        .equip-btn {
+            padding: 4px 9px;
+            font-size: 11px;
+            border-radius: 5px;
+            background: #0284c7;
+            color: #ffffff;
+            white-space: nowrap;
+        }
+
+            .equip-btn.equipped {
+                background: #15803d;
+                cursor: default;
+            }
+
+        .ranking-list {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            max-height: 54vh;
+            overflow-y: auto;
+            padding-right: 4px;
         }
 
         .ranking-row {
             display: flex;
-            align-items: center;
             justify-content: space-between;
+            align-items: center;
             gap: 10px;
-            background: #0f172a;
-            border: 1px solid #1e293b;
-            border-radius: 6px;
             padding: 8px 10px;
+            border-radius: 6px;
+            background: #121821;
+            border: 1px solid #263347;
             font-size: 13px;
             cursor: pointer;
         }
 
             .ranking-row:hover {
-                background: #172238;
+                background: #192332;
             }
 
             .ranking-row.is-me {
                 border-color: #38bdf8;
-                background: #132238;
+                background: #13253a;
             }
 
             .ranking-row.top-1 {
-                border-color: #f59e0b;
+                border-color: #facc15;
             }
 
         .ranking-left {
             display: flex;
             align-items: center;
             gap: 8px;
-            overflow: hidden;
+            min-width: 0;
         }
 
         .ranking-rank {
             font-weight: 800;
-            min-width: 36px;
+            min-width: 34px;
             color: #94a3b8;
         }
 
             .ranking-rank.gold {
-                color: #fbbf24;
+                color: #facc15;
             }
 
             .ranking-rank.silver {
@@ -533,85 +603,91 @@
             }
 
         .ranking-firsts-pill {
+            font-size: 12px;
             font-weight: 800;
-            color: #fbbf24;
+            color: #facc15;
+            background: #1e293b;
+            padding: 3px 8px;
+            border-radius: 999px;
             white-space: nowrap;
         }
 
-        .shop-wallets {
+        .shop-balances {
             display: flex;
             flex-wrap: wrap;
-            align-items: center;
             justify-content: space-between;
-            gap: 10px;
-            background: #0f172a;
-            border: 1px solid #1e293b;
-            border-radius: 8px;
-            padding: 10px 12px;
-            font-size: 13px;
-            font-weight: 700;
-        }
-
-        .wallet-breads {
-            color: #f59e0b;
-        }
-
-        .wallet-gems {
-            color: #38bdf8;
-        }
-
-        .wallet-firsts {
-            color: #fde68a;
+            align-items: center;
+            gap: 8px;
+            background: #121821;
+            border: 1px solid #283548;
+            border-radius: 6px;
+            padding: 8px 10px;
+            font-size: 12px;
         }
 
         .shop-tabs {
-            display: grid;
-            grid-template-columns: 1fr 1fr;
+            display: flex;
             gap: 8px;
         }
 
-        .shop-tab.active {
-            background: #0284c7;
-            color: #ffffff;
+        .shop-tab {
+            flex: 1;
+            padding: 7px 10px;
+            font-size: 12px;
+            border-radius: 6px;
+        }
+
+            .shop-tab.active {
+                background: #0284c7;
+                color: #ffffff;
+            }
+
+        .shop-list {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            max-height: 48vh;
+            overflow-y: auto;
+            padding-right: 4px;
         }
 
         .shop-item {
             display: flex;
-            align-items: center;
             justify-content: space-between;
+            align-items: center;
             gap: 10px;
-            background: #0f172a;
-            border: 1px solid #1e293b;
-            border-radius: 8px;
-            padding: 10px 12px;
+            background: #121821;
+            border: 1px solid #283548;
+            border-radius: 6px;
+            padding: 9px 10px;
             font-size: 13px;
         }
 
             .shop-item.owned {
-                border-color: #065f46;
+                border-color: #0ea5e9;
             }
 
             .shop-item.equipped {
-                border-color: #38bdf8;
-                background: #132238;
+                border-color: #22c55e;
             }
 
         .shop-item-info {
             display: flex;
             align-items: center;
             gap: 10px;
+            min-width: 0;
         }
 
         .shop-swatch {
-            width: 24px;
-            height: 24px;
+            width: 26px;
+            height: 26px;
             border-radius: 6px;
-            border: 1px solid rgba(255, 255, 255, 0.25);
+            border: 1px solid #475569;
             flex-shrink: 0;
             display: flex;
             align-items: center;
             justify-content: center;
-            font-size: 13px;
+            font-size: 14px;
         }
 
         .shop-item-desc {
@@ -622,67 +698,54 @@
 
         .shop-item-actions {
             display: flex;
-            align-items: center;
-            gap: 6px;
-            white-space: nowrap;
+            flex-direction: column;
+            align-items: flex-end;
+            gap: 4px;
+            flex-shrink: 0;
         }
 
-        .nequi-box {
-            background: #161029;
-            border: 1px solid #6b21a8;
+        .nequi-panel {
+            background: #121821;
+            border: 1px solid #7e22ce;
             border-radius: 8px;
-            padding: 12px;
+            padding: 10px;
             display: flex;
             flex-direction: column;
             gap: 8px;
             font-size: 12px;
         }
 
-        .nequi-header {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 8px;
-            font-weight: 700;
-            color: #e9d5ff;
-            font-size: 13px;
-        }
-
-        .nequi-details {
-            background: #0f172a;
-            border: 1px solid #2e1065;
-            border-radius: 6px;
-            padding: 8px 10px;
+        .nequi-meta {
             display: flex;
             flex-direction: column;
-            gap: 6px;
+            gap: 3px;
             color: #e2e8f0;
         }
 
-        .nequi-link-row {
-            display: flex;
-            flex-wrap: wrap;
-            align-items: center;
-            justify-content: space-between;
-            gap: 8px;
-            padding-top: 2px;
+        .nequi-link {
+            color: #c084fc;
+            font-weight: 700;
+            text-decoration: none;
+            word-break: break-all;
         }
 
-        .nequi-confirm-row {
-            display: flex;
-            gap: 8px;
-            align-items: center;
-        }
-
-            .nequi-confirm-row input {
-                flex: 1;
+            .nequi-link:hover {
+                text-decoration: underline;
             }
 
+        .admin-orders-list {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            max-height: 52vh;
+            overflow-y: auto;
+        }
+
         .admin-order-card {
-            background: #0f172a;
-            border: 1px solid #4c1d95;
-            border-radius: 8px;
-            padding: 10px 12px;
+            background: #121821;
+            border: 1px solid #334155;
+            border-radius: 6px;
+            padding: 9px 10px;
             display: flex;
             flex-direction: column;
             gap: 6px;
@@ -693,220 +756,229 @@
             display: flex;
             justify-content: space-between;
             align-items: center;
+            gap: 8px;
             font-weight: 700;
-            color: #f8fafc;
         }
 
         .admin-order-actions {
             display: flex;
             justify-content: flex-end;
             gap: 8px;
-            margin-top: 4px;
         }
 
-        @media (max-width: 1060px) {
-            .main-stage {
-                grid-template-columns: 1fr;
+        .approve-btn {
+            background: #15803d;
+            padding: 5px 10px;
+            font-size: 11px;
+        }
+
+            .approve-btn:hover {
+                background: #166534;
             }
 
-            .canvas-stage:not(:fullscreen):not(.pseudo-fullscreen) {
-                width: 100%;
-                max-width: 800px;
-                height: auto;
-                aspect-ratio: 16 / 9;
-            }
+        .reject-btn {
+            background: #991b1b;
+            padding: 5px 10px;
+            font-size: 11px;
         }
+
+            .reject-btn:hover {
+                background: #7f1d1d;
+            }
     </style>
 </head>
 <body>
-    <div class="app-shell">
-        <header class="top-bar">
-            <div id="hudSummary">Invitado «Novato» [Invitado] | Firsts: 0 | 🥖 0 | 💎 0</div>
+    <h1>TransforDogs — Plataformas Multijugador</h1>
 
-            <div class="room-controls">
-                <select id="roomSelect" aria-label="Seleccionar sala">
-                    <option value="sala-1">sala-1 (Clásico)</option>
-                    <option value="sala-2">sala-2 (Sprint ⚡)</option>
-                    <option value="sala-3">sala-3 (Guía 🛡️)</option>
-                    <option value="sala-4">sala-4 (Clásico)</option>
-                </select>
-                <input id="roomCustomInput" type="text" placeholder="Nueva sala..." maxlength="16" />
-                <button id="joinRoomBtn" type="button">Cambiar Sala</button>
-                <button id="openShopBtn" type="button" class="secondary">Tienda</button>
-                <button id="openRankingBtn" type="button" class="secondary">Ranking</button>
-                <button id="openTitlesBtn" type="button" class="secondary">Títulos</button>
-                <button id="openNequiAdminBtn" type="button" class="nequi-btn" style="display: none;">Pagos Nequi (0)</button>
-                <button id="openAccountBtn" type="button" class="secondary">Cuenta</button>
-                <button id="logoutTopBtn" type="button" class="danger" style="display: none;">Salir</button>
-                <button id="openProfileBtn" type="button">Ver Perfil</button>
+    <div class="topbar">
+        <div id="hudSummary" class="hud-summary">Cargando perfil...</div>
+
+        <div class="room-controls">
+            <select id="roomSelect" aria-label="Seleccionar sala">
+                <option value="sala-1">sala-1 (Clásico)</option>
+                <option value="sala-2">sala-2 (Sprint ⚡)</option>
+                <option value="sala-3">sala-3 (Guía 🛡️)</option>
+                <option value="sala-4">sala-4 (Clásico)</option>
+            </select>
+            <input id="roomCustomInput" type="text" placeholder="Otra sala..." maxlength="16" style="width: 110px;" />
+            <button id="joinRoomBtn" type="button">Entrar</button>
+        </div>
+
+        <div class="action-buttons">
+            <button id="openAccountBtn" type="button" class="secondary">Cuenta</button>
+            <button id="openProfileBtn" type="button" class="secondary">Perfil</button>
+            <button id="openShopBtn" type="button" class="secondary">Tienda</button>
+            <button id="openTitlesBtn" type="button" class="secondary">Títulos</button>
+            <button id="openRankingBtn" type="button" class="secondary">Ranking</button>
+            <button id="openNequiAdminBtn" type="button" class="secondary" style="display: none;">Pagos Nequi</button>
+            <button id="logoutTopBtn" type="button" class="danger" style="display: none;">Salir</button>
+        </div>
+    </div>
+
+    <div class="main-layout">
+        <div id="leftColumn">
+            <div id="canvasStage">
+                <canvas id="game" width="800" height="450"></canvas>
+                <button id="fullscreenBtn" type="button" title="Pantalla completa" aria-label="Pantalla completa">
+                    <svg id="fullscreenIconExpand" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                        <path d="M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3M8 21H5a2 2 0 0 1-2-2v-3M16 21h3a2 2 0 0 0 2-2v-3" />
+                    </svg>
+                    <svg id="fullscreenIconExit" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" style="display: none;">
+                        <path d="M9 3v4a2 2 0 0 1-2 2H3M15 3v4a2 2 0 0 0 2 2h4M9 21v-4a2 2 0 0 0-2-2H3M15 21v-4a2 2 0 0 1 2-2h4" />
+                    </svg>
+                </button>
             </div>
-        </header>
+            <p class="hint">
+                Mover: A/D o ←/→ • Saltar / Wall-Jump: W, ↑ o Espacio • Trepar: Shift o E • Puente (Guía): Clic o Q • Pantalla completa: F
+            </p>
+        </div>
 
-        <div class="main-stage">
-            <div class="left-column">
-                <div id="canvasStage" class="canvas-stage">
-                    <canvas id="game" width="800" height="450"></canvas>
-                    <button id="fullscreenBtn"
-                            type="button"
-                            class="fullscreen-btn"
-                            title="Pantalla completa"
-                            aria-label="Pantalla completa">
-                        <svg id="fullscreenIconExpand" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square" stroke-linejoin="miter">
-                            <path d="M15 3h6v6" />
-                            <path d="M21 3l-6.5 6.5" />
-                            <path d="M9 21H3v-6" />
-                            <path d="M3 21l6.5-6.5" />
-                        </svg>
-                        <svg id="fullscreenIconExit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square" stroke-linejoin="miter" style="display: none;">
-                            <path d="M9 9H4V4" />
-                            <path d="M4 4l5 5" />
-                            <path d="M15 9h5V4" />
-                            <path d="M20 4l-5 5" />
-                            <path d="M9 15H4v5" />
-                            <path d="M4 20l5-5" />
-                            <path d="M15 15h5v5" />
-                            <path d="M20 20l-5-5" />
-                        </svg>
-                    </button>
+        <div id="rightColumn">
+            <aside id="rosterPanel" class="panel">
+                <h2 id="rosterTitle">sala-1 (1)</h2>
+                <ul id="rosterList" class="roster-list"></ul>
+            </aside>
+
+            <section class="panel" aria-label="Chat de sala">
+                <h2>Chat de sala</h2>
+                <div id="chatMessages" class="chat-messages"></div>
+                <form id="chatForm" class="chat-form">
+                    <input id="chatInput" type="text" placeholder="Escribe un mensaje..." maxlength="140" autocomplete="off" />
+                    <button type="submit">Enviar</button>
+                </form>
+            </section>
+        </div>
+    </div>
+
+    <!-- Modal de Inicio de Sesión estilo TransforDogs -->
+    <div id="authModal" class="modal-backdrop open" role="dialog" aria-modal="true" aria-labelledby="authTitle">
+        <div class="tfd-scene">
+            <canvas id="tfdLoginCanvas" width="900" height="520"></canvas>
+
+            <div class="tfd-tree-panel">
+                <div class="tfd-header">
+                    <h2 id="authTitle">TransforDogs</h2>
+                    <p class="tfd-subtitle">Inicia sesión para guardar tus Firsts, panes y compras</p>
                 </div>
 
-                <section class="chat-panel">
-                    <div id="chatMessages" aria-live="polite"></div>
-                    <form id="chatForm">
-                        <input id="chatInput" type="text" placeholder="Escribe un mensaje..." maxlength="140" autocomplete="off" />
-                        <button type="submit">Enviar</button>
-                    </form>
-                </section>
-            </div>
+                <div class="tfd-form-fields">
+                    <label class="field">
+                        Usuario
+                        <input id="authUsername" type="text" maxlength="16" autocomplete="username" placeholder="Tu usuario" />
+                    </label>
+                    <label class="field">
+                        Contraseña
+                        <input id="authPassword" type="password" maxlength="64" autocomplete="current-password" placeholder="Tu contraseña" />
+                    </label>
+                    <div id="authError" class="error-text"></div>
+                </div>
 
-            <div id="rightColumn" class="right-column">
-                <aside id="rosterPanel" class="roster-panel">
-                    <h2 id="rosterTitle">sala-1 (1)</h2>
-                    <ul id="rosterList"></ul>
-                </aside>
+                <div class="tfd-actions">
+                    <button id="loginBtn" type="button">Iniciar sesión</button>
+                    <button id="registerBtn" type="button">Registrarse</button>
+                    <button id="guestBtn" type="button">Jugar como invitado</button>
+                </div>
+
+                <div class="tfd-footer-note">
+                    Como invitado puedes jugar y probar salas, pero tu progreso no se guardará en cuenta.
+                </div>
             </div>
         </div>
     </div>
 
-    <div id="authModal" class="modal-backdrop open">
+    <!-- Modal de Perfil -->
+    <div id="profileModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="profileTitle">
         <div class="modal-card">
-            <h2>Cuenta de Jugador</h2>
-            <div class="field">
-                <label for="authUsername">Usuario</label>
-                <input id="authUsername" type="text" maxlength="16" placeholder="3 a 16 caracteres" />
-            </div>
-            <div class="field">
-                <label for="authPassword">Contraseña</label>
-                <input id="authPassword" type="password" placeholder="Mínimo 4 caracteres" />
-            </div>
-            <div id="authError" class="auth-error"></div>
-            <div class="modal-actions">
-                <button id="guestBtn" type="button" class="secondary">Entrar como Invitado</button>
-                <button id="registerBtn" type="button" class="secondary">Crear Cuenta</button>
-                <button id="loginBtn" type="button">Iniciar Sesión</button>
-            </div>
-        </div>
-    </div>
+            <h2 id="profileTitle">Perfil del Perrito</h2>
 
-    <div id="profileModal" class="modal-backdrop">
-        <div class="modal-card">
-            <h2>Perfil de Jugador</h2>
-            <div class="field">
-                <label for="usernameInput">Nombre</label>
-                <input id="usernameInput" type="text" maxlength="16" />
-            </div>
-            <div class="field">
-                <label for="titleSelect">Título visible (desbloqueados por Firsts)</label>
-                <select id="titleSelect"></select>
-            </div>
-            <div class="field">
-                <label for="colorSelect">Color</label>
-                <select id="colorSelect"></select>
-            </div>
-            <div class="field">
-                <label for="hatSelect">Sombrero</label>
-                <select id="hatSelect"></select>
-            </div>
-            <div class="field">
-                <label for="accessorySelect">Accesorio</label>
-                <select id="accessorySelect"></select>
-            </div>
             <div class="stats-grid">
-                <div>Título activo: <strong id="statTitle">Novato</strong></div>
+                <div>Título visible: <strong id="statTitle">Novato</strong></div>
                 <div>Firsts: <strong id="statFirsts">0</strong></div>
                 <div>Panes: <strong id="statBreads">0 🥖</strong></div>
                 <div>Gemas: <strong id="statGems">0 💎</strong></div>
                 <div>Rondas: <strong id="statRounds">0</strong></div>
                 <div>Mejor tiempo: <strong id="statBest">--</strong></div>
             </div>
+
+            <label class="field">
+                Nombre visible
+                <input id="usernameInput" type="text" maxlength="16" />
+            </label>
+
+            <label class="field">
+                Título equipado
+                <select id="titleSelect"></select>
+            </label>
+
+            <label class="field">
+                Color de pelaje
+                <select id="colorSelect"></select>
+            </label>
+
+            <label class="field">
+                Sombrero / Cabeza
+                <select id="hatSelect"></select>
+            </label>
+
+            <label class="field">
+                Aura / Accesorio
+                <select id="accessorySelect"></select>
+            </label>
+
             <div class="modal-actions">
-                <button id="logoutBtn" type="button" class="danger" style="display: none;">Cerrar Sesión</button>
+                <button id="logoutBtn" type="button" class="danger" style="display: none;">Cerrar sesión</button>
                 <button id="closeProfileBtn" type="button" class="secondary">Cerrar</button>
                 <button id="saveProfileBtn" type="button">Guardar</button>
             </div>
         </div>
     </div>
 
-    <div id="shopModal" class="modal-backdrop">
-        <div class="modal-card" style="max-width: 470px;">
-            <h2>Tienda de Perrito</h2>
+    <!-- Modal de Tienda y Nequi -->
+    <div id="shopModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="shopTitle">
+        <div class="modal-card">
+            <h2 id="shopTitle">Tienda del Perrito</h2>
 
-            <div class="shop-wallets">
-                <span class="wallet-breads">Panes: <span id="shopBreadsBalance">0</span> 🥖</span>
-                <span class="wallet-gems">Gemas: <span id="shopGemsBalance">0</span> 💎</span>
-                <span class="wallet-firsts">Firsts: <span id="shopFirstsBalance">0</span> F (intactos)</span>
+            <div class="shop-balances">
+                <span>🥖 Panes: <strong id="shopBreadsBalance">0</strong></span>
+                <span>💎 Gemas: <strong id="shopGemsBalance">0</strong></span>
+                <span>🏆 Firsts: <strong id="shopFirstsBalance">0</strong></span>
+                <button id="toggleNequiBtn" type="button" class="secondary">Recargar 💎 por Nequi</button>
             </div>
 
-            <div class="shop-tabs">
-                <button id="shopTabBreadsBtn" type="button" class="shop-tab active">Panes (🥖)</button>
-                <button id="shopTabAccessoriesBtn" type="button" class="shop-tab secondary">Accesorios (💎 / Nequi)</button>
-            </div>
-
-            <div style="display: flex; justify-content: flex-end;">
-                <button id="toggleNequiBtn" type="button" class="nequi-btn">Recargar 💎 por Nequi</button>
-            </div>
-
-            <div id="nequiPanel" class="nequi-box" style="display: none;">
-                <div class="nequi-header">
-                    <span>Recarga de Gemas (💎) por Nequi Negocios</span>
-                    <span id="nequiPackagePriceLabel" style="color: #facc15;">$2.000 COP → 10 💎</span>
+            <div id="nequiPanel" class="nequi-panel" style="display: none;">
+                <div class="nequi-meta">
+                    <div>Nequi destino: <strong id="nequiTargetPhone">313 275 7335</strong> (<span id="nequiTargetHolder">Cristian Velásquez</span>)</div>
+                    <div>Referencia de orden: <strong id="nequiOrderRef">--</strong></div>
+                    <div>Paquete: <strong id="nequiPackagePriceLabel">$2.000 COP → 10 💎</strong></div>
+                    <a id="nequiCheckoutLink" class="nequi-link" href="https://checkout.nequi.wompi.co/l/4UxzTP" target="_blank" rel="noopener noreferrer">
+                        Abrir enlace de pago Nequi / Wompi
+                    </a>
                 </div>
 
-                <div class="field">
-                    <label for="nequiPackageSelect">Elige el paquete de Gemas</label>
+                <label class="field">
+                    Selecciona paquete de gemas
                     <select id="nequiPackageSelect">
                         <option value="pkg_10">$2.000 COP → 10 💎</option>
                         <option value="pkg_25">$4.500 COP → 25 💎</option>
                         <option value="pkg_60">$9.500 COP → 60 💎</option>
                         <option value="pkg_120">$17.000 COP → 120 💎</option>
                     </select>
-                </div>
+                </label>
 
-                <div class="nequi-details">
-                    <div>Nequi destino: <strong id="nequiTargetPhone">313 275 7335</strong> (<strong id="nequiTargetHolder">Cristian Velásquez</strong>)</div>
-                    <div>Referencia sugerida: <strong id="nequiOrderRef" style="color: #38bdf8;">NEQUI-INV-000000</strong></div>
-                    <div class="nequi-link-row">
-                        <span style="color: #94a3b8;">Enlace de pago directo:</span>
-                        <a id="nequiCheckoutLink"
-                           class="nequi-link-btn"
-                           href="https://checkout.nequi.wompi.co/l/4UxzTP"
-                           target="_blank"
-                           rel="noopener noreferrer">
-                            Pagar con Nequi / Wompi ↗
-                        </a>
-                    </div>
-                </div>
+                <label class="field">
+                    Código o comprobante de pago Nequi
+                    <input id="nequiReceiptInput" type="text" maxlength="40" placeholder="Ej: M1234567 o comprobante" />
+                </label>
 
-                <div class="nequi-confirm-row">
-                    <input id="nequiReceiptInput"
-                           type="text"
-                           maxlength="48"
-                           placeholder="Código / referencia del comprobante Nequi..." />
-                    <button id="confirmNequiPaymentBtn" type="button" class="nequi-btn">Solicitar validación 💎</button>
-                </div>
+                <button id="confirmNequiPaymentBtn" type="button">Reportar comprobante Nequi</button>
             </div>
 
-            <div id="shopNotice" style="font-size: 12px; color: #cbd5e1;"></div>
+            <div class="shop-tabs">
+                <button id="shopTabBreadsBtn" type="button" class="shop-tab active">Con Panes (🥖)</button>
+                <button id="shopTabAccessoriesBtn" type="button" class="shop-tab secondary">Con Gemas (💎)</button>
+            </div>
+
+            <div id="shopNotice" class="error-text" style="color: #93c5fd;"></div>
             <div id="shopList" class="shop-list"></div>
 
             <div class="modal-actions">
@@ -915,38 +987,11 @@
         </div>
     </div>
 
-    <div id="nequiAdminModal" class="modal-backdrop">
-        <div class="modal-card" style="max-width: 470px;">
-            <h2>Validar Pagos Nequi Negocios</h2>
-            <div id="nequiAdminNotice" style="font-size: 12px; color: #93c5fd;">
-                Verifica el pago en tu app Nequi Negocios antes de aprobar las gemas.
-            </div>
-            <div id="nequiAdminList" class="shop-list"></div>
-            <div class="modal-actions">
-                <button id="refreshNequiAdminBtn" type="button" class="secondary">Actualizar</button>
-                <button id="closeNequiAdminBtn" type="button" class="secondary">Cerrar</button>
-            </div>
-        </div>
-    </div>
-
-    <div id="rankingModal" class="modal-backdrop">
-        <div class="modal-card" style="max-width: 440px;">
-            <h2>Ranking por Firsts</h2>
-            <div class="ranking-banner">
-                <div id="rankingMyPosition" class="ranking-pos-highlight">Tu posición: --</div>
-                <div id="rankingGapInfo" style="color: #cbd5e1; font-size: 12px;"></div>
-            </div>
-            <div id="rankingList" class="ranking-list"></div>
-            <div class="modal-actions">
-                <button id="closeRankingBtn" type="button" class="secondary">Cerrar</button>
-            </div>
-        </div>
-    </div>
-
-    <div id="titlesModal" class="modal-backdrop">
-        <div class="modal-card" style="max-width: 440px;">
-            <h2>Títulos por Firsts</h2>
-            <div id="titlesProgressSummary" style="font-size: 12px; color: #93c5fd;"></div>
+    <!-- Modal de Títulos -->
+    <div id="titlesModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="titlesTitle">
+        <div class="modal-card">
+            <h2 id="titlesTitle">Títulos por Firsts</h2>
+            <div id="titlesProgressSummary" class="hint" style="text-align: left;"></div>
             <div id="titlesList" class="titles-list"></div>
             <div class="modal-actions">
                 <button id="closeTitlesBtn" type="button" class="secondary">Cerrar</button>
@@ -954,20 +999,47 @@
         </div>
     </div>
 
-    <div id="inspectModal" class="modal-backdrop">
+    <!-- Modal de Ranking -->
+    <div id="rankingModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="rankingTitle">
         <div class="modal-card">
-            <h3 id="inspectName">Jugador</h3>
+            <h2 id="rankingTitle">Ranking de Firsts</h2>
+            <div id="rankingMyPosition" style="font-weight: 700; color: #38bdf8; font-size: 13px;"></div>
+            <div id="rankingGapInfo" class="hint" style="text-align: left;"></div>
+            <div id="rankingList" class="ranking-list"></div>
+            <div class="modal-actions">
+                <button id="closeRankingBtn" type="button" class="secondary">Cerrar</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal de Inspección de Jugador -->
+    <div id="inspectModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="inspectName">
+        <div class="modal-card">
+            <h2 id="inspectName">Jugador</h2>
             <div class="stats-grid">
                 <div>Tipo: <strong id="inspectAccountType">Invitado</strong></div>
                 <div>Título: <strong id="inspectRankTitle">Novato</strong></div>
                 <div>Firsts: <strong id="inspectFirsts">0</strong></div>
                 <div>Rondas: <strong id="inspectRounds">0</strong></div>
                 <div>Mejor tiempo: <strong id="inspectBest">--</strong></div>
-                <div>Color: <strong id="inspectColorLabel">Canela</strong></div>
-                <div>Sombrero: <strong id="inspectHatLabel">Ninguno</strong></div>
+                <div>Pelaje: <strong id="inspectColorLabel">Canela</strong></div>
+                <div style="grid-column: 1 / -1;">Sombrero: <strong id="inspectHatLabel">Ninguno</strong></div>
             </div>
             <div class="modal-actions">
                 <button id="closeInspectBtn" type="button" class="secondary">Cerrar</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal Admin Pagos Nequi -->
+    <div id="nequiAdminModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="nequiAdminTitle">
+        <div class="modal-card">
+            <h2 id="nequiAdminTitle">Validación de Pagos Nequi</h2>
+            <div id="nequiAdminNotice" class="error-text" style="color: #fde68a;"></div>
+            <div id="nequiAdminList" class="admin-orders-list"></div>
+            <div class="modal-actions">
+                <button id="refreshNequiAdminBtn" type="button" class="secondary">Actualizar</button>
+                <button id="closeNequiAdminBtn" type="button" class="secondary">Cerrar</button>
             </div>
         </div>
     </div>
