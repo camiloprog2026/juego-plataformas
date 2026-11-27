@@ -149,11 +149,6 @@ const SHOP_CATALOG = [
     }
 ];
 
-// Propiedades de materiales inspiradas en transformice:
-// - chocolate: se adhiere a la pared, desliza lento y permite wall-jump escalonado entre muros
-// - wood: permite seguir avanzando / deslizando sin quedar trabado al chocar
-// - bone: buen agarre y respuesta limpia
-// - ice: baja fricción, resbaladizo
 const MAP_MATERIALS = {
     wood: {
         id: "wood",
@@ -162,10 +157,10 @@ const MAP_MATERIALS = {
         defaultW: 80,
         defaultH: 20,
         wallStick: false,
-        wallSlideMaxSpeed: 190,
-        wallGravityMult: 0.62,
-        wallJumpHMult: 1.05,
-        wallJumpVMult: 0.96,
+        wallSlideMaxSpeed: 68,
+        wallGravityMult: 0.25,
+        wallJumpHMult: 1.0,
+        wallJumpVMult: 0.92,
         friction: 0.92
     },
     bone: {
@@ -175,10 +170,10 @@ const MAP_MATERIALS = {
         defaultW: 90,
         defaultH: 20,
         wallStick: true,
-        wallSlideMaxSpeed: 120,
-        wallGravityMult: 0.42,
-        wallJumpHMult: 1.15,
-        wallJumpVMult: 1.02,
+        wallSlideMaxSpeed: 95,
+        wallGravityMult: 0.35,
+        wallJumpHMult: 1.05,
+        wallJumpVMult: 0.92,
         friction: 1
     },
     chocolate: {
@@ -188,10 +183,10 @@ const MAP_MATERIALS = {
         defaultW: 80,
         defaultH: 22,
         wallStick: true,
-        wallSlideMaxSpeed: 72,
-        wallGravityMult: 0.28,
-        wallJumpHMult: 1.25,
-        wallJumpVMult: 1.06,
+        wallSlideMaxSpeed: 48,
+        wallGravityMult: 0.2,
+        wallJumpHMult: 1.05,
+        wallJumpVMult: 0.84,
         friction: 0.96
     },
     ice: {
@@ -201,10 +196,10 @@ const MAP_MATERIALS = {
         defaultW: 80,
         defaultH: 18,
         wallStick: false,
-        wallSlideMaxSpeed: 240,
-        wallGravityMult: 0.78,
-        wallJumpHMult: 1.1,
-        wallJumpVMult: 0.98,
+        wallSlideMaxSpeed: 180,
+        wallGravityMult: 0.65,
+        wallJumpHMult: 1.05,
+        wallJumpVMult: 0.94,
         friction: 0.14
     },
     bounce: {
@@ -987,7 +982,7 @@ function ensureEditorBarUi() {
     const statusSpan = document.createElement("span");
     statusSpan.id = "mapStudioStatus";
     statusSpan.style.cssText = "color:#94a3b8;font-size:11px;";
-    statusSpan.textContent = "Chocolate 🍫: se pega y escala alternando lados (←/→ + ↑/W/Espacio). Madera: avanza y cae suave.";
+    statusSpan.textContent = "Madera: corre y cae suave. Chocolate 🍫: se pega y salta medido al alternar lados (←/→ + ↑/W/Espacio).";
 
     topRow.appendChild(leftGroup);
     topRow.appendChild(statusSpan);
@@ -1421,7 +1416,7 @@ function setEditorMode(enabled) {
     updateStudioStatus(
         editorActive
             ? "Editor activo: arrastra para crear bloques/zonas o clic para ubicar Inicio/Pan/Casita."
-            : "Chocolate 🍫: se pega y escala alternando lados (←/→ + ↑/W/Espacio). Madera: avanza y cae suave."
+            : "Madera: corre y cae suave. Chocolate 🍫: se pega y salta medido al alternar lados (←/→ + ↑/W/Espacio)."
     );
 }
 
@@ -3146,6 +3141,7 @@ function createRunner(name, color, hat, speed) {
         jumpForce: 520,
         climbSpeed: 165,
         wallJumpLock: 0,
+        wallJumpCooldown: 0,
         lastWallSide: 0,
         wallCoyoteTimer: 0,
         coyoteTimer: 0,
@@ -3401,6 +3397,7 @@ function respawnPlayer(reason = "¡Golpe en zona de peligro! Volviste al inicio.
     player.vx = 0;
     player.vy = 0;
     player.wallJumpLock = 0;
+    player.wallJumpCooldown = 0;
     player.lastWallSide = 0;
     player.wallCoyoteTimer = 0;
     player.coyoteTimer = 0;
@@ -3441,6 +3438,7 @@ function applyWorldData(mapData, customMessage = null) {
     player.vx = 0;
     player.vy = 0;
     player.wallJumpLock = 0;
+    player.wallJumpCooldown = 0;
     player.lastWallSide = 0;
     player.wallCoyoteTimer = 0;
     player.coyoteTimer = 0;
@@ -3863,13 +3861,13 @@ function stepRunner(runner, controls, dt) {
     if (!canvas) return;
 
     if (runner.onGround) {
-        runner.coyoteTimer = 0.1;
+        runner.coyoteTimer = 0.14;
     } else {
         runner.coyoteTimer = Math.max(0, runner.coyoteTimer - dt);
     }
 
     if (controls.jumpPressed) {
-        runner.jumpBufferTimer = 0.14;
+        runner.jumpBufferTimer = 0.16;
     } else {
         runner.jumpBufferTimer = Math.max(0, runner.jumpBufferTimer - dt);
     }
@@ -3878,9 +3876,13 @@ function stepRunner(runner, controls, dt) {
         runner.wallJumpLock = Math.max(0, runner.wallJumpLock - dt);
     }
 
+    if (runner.wallJumpCooldown > 0) {
+        runner.wallJumpCooldown = Math.max(0, runner.wallJumpCooldown - dt);
+    }
+
     if (runner.touchingWall !== 0) {
         runner.lastWallSide = runner.touchingWall;
-        runner.wallCoyoteTimer = 0.16;
+        runner.wallCoyoteTimer = 0.22;
     } else {
         runner.wallCoyoteTimer = Math.max(0, (runner.wallCoyoteTimer || 0) - dt);
         if (runner.wallCoyoteTimer === 0) {
@@ -3898,15 +3900,15 @@ function stepRunner(runner, controls, dt) {
         } else if (runner.onGround && groundMat.id === "ice") {
             const targetVx = controls.dir * runner.speed;
             runner.vx += (targetVx - runner.vx) * Math.min(1, 6.5 * dt);
-        } else if (runner.touchingWall !== 0 && !runner.onGround) {
-            // Al tocar pared:
-            // - Si es madera/hielo, permite seguir empujando/moviéndose suavemente para no quedar clavado
-            // - Si es chocolate/hueso, conserva dirección de entrada para saltar/cruzar
-            if (controls.dir !== 0) {
-                runner.vx = controls.dir * runner.speed * 0.75;
-            }
+        } else if (controls.dir !== 0) {
+            // Mantiene el avance horizontal incluso al tocar o pasar por debajo de obstáculos
+            runner.vx = controls.dir * runner.speed * (runner.touchingWall !== 0 && !runner.onGround ? 0.85 : 1);
+        } else if (runner.onGround) {
+            runner.vx = 0;
         } else {
-            runner.vx = controls.dir * runner.speed;
+            // Al caer libremente sin presionar dirección, conserva inercia suave para pasar por debajo
+            runner.vx *= Math.pow(0.25, dt);
+            if (Math.abs(runner.vx) < 5) runner.vx = 0;
         }
     }
 
@@ -3966,18 +3968,20 @@ function stepRunner(runner, controls, dt) {
         (activeWallSide === 1 && controls.dir === -1) ||
         (activeWallSide === -1 && controls.dir === 1);
 
-    // En chocolate (o hueso con pared activa), saltar mientras estás en el muro o alternando lado
-    // impulsa hacia el lado contrario estilo Transformice para escalar/cruzar de un lado al otro.
+    // En chocolate: pegado y salto controlado al presionar arriba (preferentemente alternando lados)
+    // con enfriamiento para evitar subidas disparadas de golpe.
     const canChocolateWallJump =
         wallInfo.id === "chocolate" &&
         !runner.onGround &&
         activeWallSide !== 0 &&
+        (runner.wallJumpCooldown || 0) <= 0 &&
         (pushingAwayFromWall || runner.touchingWall !== 0);
 
     const canStandardWallJump =
         wallInfo.id !== "chocolate" &&
         !runner.onGround &&
         activeWallSide !== 0 &&
+        (runner.wallJumpCooldown || 0) <= 0 &&
         pushingAwayFromWall;
 
     if (runner.jumpBufferTimer > 0 && runner.coyoteTimer > 0) {
@@ -3986,6 +3990,7 @@ function stepRunner(runner, controls, dt) {
         runner.standingPlatform = null;
         runner.coyoteTimer = 0;
         runner.jumpBufferTimer = 0;
+        runner.wallJumpCooldown = 0;
         spawnParticles(
             runner.x + runner.width / 2,
             runner.y + runner.height,
@@ -4004,14 +4009,15 @@ function stepRunner(runner, controls, dt) {
         runner.jumpBufferTimer > 0 &&
         (canChocolateWallJump || canStandardWallJump)
     ) {
-        const kickDir = -activeWallSide;
-        const hMult = wallInfo.wallJumpHMult || 1.15;
-        const vMult = wallInfo.wallJumpVMult || 1.0;
+        const kickDir = pushingAwayFromWall ? -activeWallSide : (controls.dir !== 0 ? controls.dir : -activeWallSide);
+        const hMult = wallInfo.wallJumpHMult || 1.05;
+        const vMult = wallInfo.wallJumpVMult || 0.86;
 
         runner.vy = -runner.jumpForce * vMult;
         runner.vx = kickDir * runner.speed * hMult;
         runner.facing = kickDir;
-        runner.wallJumpLock = wallInfo.id === "chocolate" ? 0.12 : 0.09;
+        runner.wallJumpLock = wallInfo.id === "chocolate" ? 0.15 : 0.09;
+        runner.wallJumpCooldown = wallInfo.id === "chocolate" ? 0.24 : 0.14;
         runner.touchingWall = 0;
         runner.lastWallSide = 0;
         runner.wallCoyoteTimer = 0;
@@ -4034,18 +4040,18 @@ function stepRunner(runner, controls, dt) {
         );
     }
 
-    // Gravedad y caída gradual según el elemento:
-    // - Chocolate: cae muy despacio (pegado/deslizando suave)
-    // - Madera al tocar lateral: cae gradualmente sin frenar del todo el paso
+    // Gravedad y caída gradual:
+    // - Madera: caída lenta y controlada al tocar el costado para pasar por debajo sin frenarse
+    // - Chocolate: pegado y deslizamiento lento y parejo
     const effectiveGravity =
         !runner.onGround && runner.touchingWall !== 0
-            ? runner.gravity * (wallInfo.wallGravityMult || 0.6)
+            ? runner.gravity * (wallInfo.wallGravityMult || 0.25)
             : runner.gravity;
 
     runner.vy += effectiveGravity * dt;
 
-    if (isWallSliding) {
-        const maxSlide = wallInfo.wallSlideMaxSpeed || 75;
+    if (!runner.onGround && runner.touchingWall !== 0 && runner.vy > 0) {
+        const maxSlide = wallInfo.wallSlideMaxSpeed || 68;
         if (runner.vy > maxSlide) {
             runner.vy = maxSlide;
         }
@@ -4928,7 +4934,6 @@ requestAnimationFrame(loop);
         lctx.save();
         lctx.translate(dogX, dogY);
 
-        // Cola
         lctx.strokeStyle = furColor;
         lctx.lineWidth = 5;
         lctx.lineCap = "round";
@@ -4937,7 +4942,6 @@ requestAnimationFrame(loop);
         lctx.quadraticCurveTo(-22, -6 + wag, -25, -14 + wag * 0.6);
         lctx.stroke();
 
-        // Patitas traseras y delanteras
         lctx.fillStyle = furColor;
         lctx.fillRect(-11, 7, 6, 7);
         lctx.fillRect(5, 7, 6, 7);
@@ -4948,13 +4952,11 @@ requestAnimationFrame(loop);
         lctx.roundRect(3.5, 11 - step * 0.2, 8.5, 4.5, 2);
         lctx.fill();
 
-        // Cuerpo
         lctx.fillStyle = furColor;
         lctx.beginPath();
         lctx.roundRect(-14, -2, 27, 12, 6);
         lctx.fill();
 
-        // Collar rojo
         lctx.strokeStyle = "#ef4444";
         lctx.lineWidth = 3;
         lctx.beginPath();
@@ -4962,31 +4964,26 @@ requestAnimationFrame(loop);
         lctx.lineTo(8, 9.5);
         lctx.stroke();
 
-        // Cabeza
         lctx.fillStyle = furColor;
         lctx.beginPath();
         lctx.arc(11, -6.5, 9.5, 0, Math.PI * 2);
         lctx.fill();
 
-        // Hocico crema
         lctx.fillStyle = "#fef3c7";
         lctx.beginPath();
         lctx.ellipse(18.5, -4.5, 6, 4.2, 0, 0, Math.PI * 2);
         lctx.fill();
 
-        // Nariz
         lctx.fillStyle = "#1e293b";
         lctx.beginPath();
         lctx.ellipse(23.5, -5.5, 2.5, 2, 0, 0, Math.PI * 2);
         lctx.fill();
 
-        // Oreja
         lctx.fillStyle = furColor;
         lctx.beginPath();
         lctx.ellipse(6.5, -4, 4, 6.8, 0.35, 0, Math.PI * 2);
         lctx.fill();
 
-        // Ojo con brillo
         lctx.fillStyle = "#0f172a";
         lctx.beginPath();
         lctx.arc(13.5, -8.5, 3, 0, Math.PI * 2);
@@ -5012,20 +5009,17 @@ requestAnimationFrame(loop);
             const h = loginCanvas.height;
             const groundY = h - 96;
 
-            // Cielo
             const skyGrad = lctx.createLinearGradient(0, 0, 0, groundY);
             skyGrad.addColorStop(0, "#5bb5e5");
             skyGrad.addColorStop(1, "#bfe8fa");
             lctx.fillStyle = skyGrad;
             lctx.fillRect(0, 0, w, groundY);
 
-            // Sol
             lctx.fillStyle = "#fde047";
             lctx.beginPath();
             lctx.arc(w - 130, 92, 34, 0, Math.PI * 2);
             lctx.fill();
 
-            // Nubes
             lctx.fillStyle = "rgba(255, 255, 255, 0.88)";
             const clouds = [
                 { baseX: 360, y: 85, s: 1.0, speed: 14 },
@@ -5041,7 +5035,6 @@ requestAnimationFrame(loop);
                 lctx.fill();
             }
 
-            // Colinas
             lctx.fillStyle = "#56ab54";
             lctx.beginPath();
             lctx.moveTo(0, groundY);
@@ -5050,13 +5043,11 @@ requestAnimationFrame(loop);
             lctx.closePath();
             lctx.fill();
 
-            // Césped
             lctx.fillStyle = "#3d8b37";
             lctx.fillRect(0, groundY, w, h - groundY);
             lctx.fillStyle = "#52b748";
             lctx.fillRect(0, groundY, w, 10);
 
-            // Pelota
             const ballRadius = 24;
             const ballX = 565 + Math.sin(t * 1.4) * 115;
             const ballY = groundY - ballRadius;
@@ -5079,7 +5070,6 @@ requestAnimationFrame(loop);
             lctx.fill();
             lctx.restore();
 
-            // Perrito detallado encima de la pelota
             const fur = (typeof profile !== "undefined" && profile.color) ? profile.color : "#b46535";
             const dogX = ballX - 4;
             const dogY = ballY - ballRadius - 14 + Math.sin(t * 5.6) * 1.5;
