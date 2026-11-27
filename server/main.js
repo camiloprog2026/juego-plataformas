@@ -160,10 +160,10 @@ const MAP_MATERIALS = {
         restitution: 0.2,
         wallStick: true,
         canWallJump: true,
-        wallSlideMaxSpeed: 135,
-        wallGravityMult: 0.55,
-        wallJumpHMult: 0.85,
-        wallJumpVMult: 0.68
+        wallSlideMaxSpeed: 125,
+        wallGravityMult: 0.5,
+        wallJumpHMult: 0.92,
+        wallJumpVMult: 0.86
     },
     bone: {
         id: "bone",
@@ -175,10 +175,10 @@ const MAP_MATERIALS = {
         restitution: 0.0,
         wallStick: true,
         canWallJump: true,
-        wallSlideMaxSpeed: 120,
-        wallGravityMult: 0.5,
-        wallJumpHMult: 0.88,
-        wallJumpVMult: 0.7
+        wallSlideMaxSpeed: 115,
+        wallGravityMult: 0.45,
+        wallJumpHMult: 0.94,
+        wallJumpVMult: 0.88
     },
     chocolate: {
         id: "chocolate",
@@ -190,10 +190,10 @@ const MAP_MATERIALS = {
         restitution: 0.2,
         wallStick: true,
         canWallJump: true,
-        wallSlideMaxSpeed: 32,
-        wallGravityMult: 0.2,
-        wallJumpHMult: 0.72,
-        wallJumpVMult: 0.66
+        wallSlideMaxSpeed: 28,
+        wallGravityMult: 0.16,
+        wallJumpHMult: 0.85,
+        wallJumpVMult: 0.84
     },
     ice: {
         id: "ice",
@@ -205,10 +205,10 @@ const MAP_MATERIALS = {
         restitution: 0.2,
         wallStick: false,
         canWallJump: false,
-        wallSlideMaxSpeed: 210,
-        wallGravityMult: 0.85,
-        wallJumpHMult: 0.6,
-        wallJumpVMult: 0.45
+        wallSlideMaxSpeed: 220,
+        wallGravityMult: 0.9,
+        wallJumpHMult: 0.5,
+        wallJumpVMult: 0.4
     },
     bounce: {
         id: "bounce",
@@ -994,7 +994,7 @@ function ensureEditorBarUi() {
     const statusSpan = document.createElement("span");
     statusSpan.id = "mapStudioStatus";
     statusSpan.style.cssText = "color:#94a3b8;font-size:11px;";
-    statusSpan.textContent = "Wall jump al caer • Chocolate (fricción 20) pegadizo • Hielo (fricción 0) sin wall jump.";
+    statusSpan.textContent = "Wall jump cayendo • Chocolate (fricción 20) • Hielo (fricción 0).";
 
     topRow.appendChild(leftGroup);
     topRow.appendChild(statusSpan);
@@ -1428,7 +1428,7 @@ function setEditorMode(enabled) {
     updateStudioStatus(
         editorActive
             ? "Editor activo: arrastra para crear bloques/zonas o clic para ubicar Inicio/Pan/Casita."
-            : "Wall jump al caer • Chocolate (fricción 20) pegadizo • Hielo (fricción 0) sin wall jump."
+            : "Wall jump cayendo • Chocolate (fricción 20) • Hielo (fricción 0)."
     );
 }
 
@@ -3932,18 +3932,17 @@ function overlaps(a, b) {
     );
 }
 
-// Reglas basadas en materiales (fricción / restitución), wall jump cayendo y chocolate pegadizo
+// Física de movimiento, wall jump cayendo y escalada en chocolate (estilo Transformice)
 function stepRunner(runner, controls, dt) {
     if (!canvas) return;
 
-    const breadInertiaMult = runner.hasGem ? 0.86 : 1.0;
+    const breadInertiaMult = runner.hasGem ? 0.9 : 1.0;
 
     if (runner.onGround) {
         runner.coyoteTimer = 0.14;
         runner.wallTouchReady = false;
-        runner.climbSeqStep = 0;
-        runner.climbSeqDir = 0;
-        runner.climbSeqTimer = 0;
+        runner.lastWallSide = 0;
+        runner.wallCoyoteTimer = 0;
     } else {
         runner.coyoteTimer = Math.max(0, runner.coyoteTimer - dt);
     }
@@ -3962,26 +3961,16 @@ function stepRunner(runner, controls, dt) {
         runner.wallJumpCooldown = Math.max(0, runner.wallJumpCooldown - dt);
     }
 
-    if ((runner.climbSeqTimer || 0) > 0) {
-        runner.climbSeqTimer = Math.max(0, runner.climbSeqTimer - dt);
-        if (runner.climbSeqTimer === 0) {
-            runner.climbSeqStep = 0;
-            runner.climbSeqDir = 0;
-        }
-    }
-
     if (runner.touchingWall !== 0) {
         runner.lastWallSide = runner.touchingWall;
-        runner.wallCoyoteTimer = 0.18;
-        // Al tocar la pared cayendo o pegado, se habilita el siguiente impulso de pared
-        if (runner.vy >= -40 || controls.dir === runner.touchingWall) {
+        runner.wallCoyoteTimer = 0.22;
+        if (runner.vy >= 0 || controls.dir === runner.touchingWall) {
             runner.wallTouchReady = true;
         }
     } else {
         runner.wallCoyoteTimer = Math.max(0, (runner.wallCoyoteTimer || 0) - dt);
         if (runner.wallCoyoteTimer === 0) {
             runner.lastWallSide = 0;
-            runner.wallTouchReady = false;
         }
     }
 
@@ -4001,15 +3990,14 @@ function stepRunner(runner, controls, dt) {
         } else if (controls.dir !== 0) {
             runner.vx = controls.dir * moveSpeed;
         } else if (runner.onGround) {
-            runner.vx *= Math.pow(0.001, dt);
-            if (Math.abs(runner.vx) < 4) runner.vx = 0;
+            runner.vx = 0;
         } else {
-            runner.vx *= Math.pow(0.45, dt);
+            runner.vx *= Math.pow(0.4, dt);
             if (Math.abs(runner.vx) < 5) runner.vx = 0;
         }
     }
 
-    if (controls.dir !== 0) {
+    if (controls.dir !== 0 && runner.wallJumpLock === 0) {
         runner.facing = controls.dir;
     }
 
@@ -4074,7 +4062,6 @@ function stepRunner(runner, controls, dt) {
         activeWallSide !== 0 &&
         controls.dir === -activeWallSide;
 
-    // Pista visual: al tocar una pared escalable cayendo/pegado se activa la animación de escalar
     const isWallClimbingPose =
         !runner.onGround &&
         !underChocolate &&
@@ -4084,16 +4071,16 @@ function stepRunner(runner, controls, dt) {
 
     runner.isClimbing = isWallClimbingPose;
 
-    const wallAllowsJump =
+    const canDoWallJump =
         !runner.onGround &&
         !underChocolate &&
         !isIceWallNoClimb &&
         wallSpec.canWallJump !== false &&
         activeWallSide !== 0 &&
-        (runner.wallTouchReady || isChocolateWall) &&
+        (runner.wallTouchReady || runner.touchingWall !== 0 || isChocolateWall) &&
         (runner.wallJumpCooldown || 0) <= 0;
 
-    // 1) Salto normal desde el suelo o coyote time
+    // 1) Salto normal desde suelo o coyote time
     if (runner.jumpBufferTimer > 0 && runner.coyoteTimer > 0) {
         runner.vy = -runner.jumpForce;
         runner.onGround = false;
@@ -4118,35 +4105,34 @@ function stepRunner(runner, controls, dt) {
             }
         );
     }
-    // 2) Wall jump / escalada en pared (incluyendo chocolate pegadizo y secuencia de teclas)
-    else if (runner.jumpBufferTimer > 0 && wallAllowsJump && (holdingIntoWall || pushingAwayFromWall || isChocolateWall)) {
-        const vMult = isChocolateWall ? 0.68 : (wallSpec.wallJumpVMult || 0.68);
-        const hMult = isChocolateWall ? 0.62 : (wallSpec.wallJumpHMult || 0.85);
+    // 2) Wall jump / escalada en pared
+    else if (runner.jumpBufferTimer > 0 && canDoWallJump && (pushingAwayFromWall || holdingIntoWall || isChocolateWall)) {
+        const vMult = wallSpec.wallJumpVMult || 0.86;
+        const hMult = wallSpec.wallJumpHMult || 0.92;
 
-        if (isChocolateWall && holdingIntoWall) {
-            // Versión fácil de chocolate: pegado a la pared + salto repetido sube paso a paso
-            runner.vy = -runner.jumpForce * vMult * breadInertiaMult;
-            runner.vx = activeWallSide * runner.speed * 0.35;
-            runner.facing = activeWallSide;
-            runner.wallJumpLock = 0.03;
-        } else if (holdingIntoWall) {
-            // Escalar/impulsar pegado a la pared (secuencia rítmica / espaldas)
-            runner.vy = -runner.jumpForce * vMult * breadInertiaMult;
-            runner.vx = activeWallSide * runner.speed * 0.42;
-            runner.facing = activeWallSide;
-            runner.wallJumpLock = 0.04;
-        } else {
-            // Impulso alejándose de la pared (wall jump clásico)
+        if (pushingAwayFromWall) {
+            // Wall jump clásico: salta hacia arriba y alejándose de la pared
             const kickDir = -activeWallSide;
             runner.vy = -runner.jumpForce * vMult * breadInertiaMult;
             runner.vx = kickDir * runner.speed * hMult;
             runner.facing = kickDir;
-            runner.wallJumpLock = 0.08;
+            runner.wallJumpLock = 0.11;
+        } else if (isChocolateWall) {
+            // Chocolate pegadizo: permite subir pegado o impulsarse sin resbalar
+            runner.vy = -runner.jumpForce * vMult * breadInertiaMult;
+            runner.vx = controls.dir !== 0 ? controls.dir * runner.speed * 0.65 : activeWallSide * runner.speed * 0.25;
+            runner.facing = activeWallSide;
+            runner.wallJumpLock = 0.04;
+        } else {
+            // Pegado / secuencia hacia la pared: impulso hacia arriba manteniendo contacto
+            runner.vy = -runner.jumpForce * vMult * 0.95 * breadInertiaMult;
+            runner.vx = activeWallSide * runner.speed * 0.45;
+            runner.facing = activeWallSide;
+            runner.wallJumpLock = 0.04;
         }
 
-        // Requiere volver a tocar la pared cayendo para otro salto en pared
         runner.wallTouchReady = false;
-        runner.wallJumpCooldown = 0.12;
+        runner.wallJumpCooldown = 0.09;
         runner.jumpBufferTimer = 0;
         runner.standingPlatform = null;
 
@@ -4175,8 +4161,7 @@ function stepRunner(runner, controls, dt) {
         wallSpec.wallStick;
 
     if (isChocolateWall && !underChocolate && !runner.onGround && runner.touchingWall !== 0 && runner.vy > 0) {
-        // Chocolate (fricción 20): te pega fuertemente al caer
-        runner.vy = Math.min(runner.vy, wallSpec.wallSlideMaxSpeed || 32);
+        runner.vy = Math.min(runner.vy, wallSpec.wallSlideMaxSpeed || 28);
     } else {
         const gravMult = touchingClimbableWall ? (wallSpec.wallGravityMult || 0.5) : 1.0;
         runner.vy += runner.gravity * gravMult * dt;
