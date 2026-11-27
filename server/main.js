@@ -156,12 +156,14 @@ const MAP_MATERIALS = {
         category: "solid",
         defaultW: 80,
         defaultH: 20,
-        wallStick: false,
-        wallSlideMaxSpeed: 160,
-        wallGravityMult: 1,
-        wallJumpHMult: 0.7,
-        wallJumpVMult: 0.45,
-        friction: 0.92
+        friction: 0.3,
+        restitution: 0.2,
+        wallStick: true,
+        canWallJump: true,
+        wallSlideMaxSpeed: 135,
+        wallGravityMult: 0.55,
+        wallJumpHMult: 0.85,
+        wallJumpVMult: 0.68
     },
     bone: {
         id: "bone",
@@ -169,12 +171,14 @@ const MAP_MATERIALS = {
         category: "solid",
         defaultW: 90,
         defaultH: 20,
+        friction: 0.3,
+        restitution: 0.0,
         wallStick: true,
-        wallSlideMaxSpeed: 95,
-        wallGravityMult: 0.35,
-        wallJumpHMult: 0.85,
-        wallJumpVMult: 0.56,
-        friction: 1
+        canWallJump: true,
+        wallSlideMaxSpeed: 120,
+        wallGravityMult: 0.5,
+        wallJumpHMult: 0.88,
+        wallJumpVMult: 0.7
     },
     chocolate: {
         id: "chocolate",
@@ -182,12 +186,14 @@ const MAP_MATERIALS = {
         category: "solid",
         defaultW: 80,
         defaultH: 22,
+        friction: 20,
+        restitution: 0.2,
         wallStick: true,
-        wallSlideMaxSpeed: 45,
-        wallGravityMult: 0.3,
-        wallJumpHMult: 0.5,
-        wallJumpVMult: 0.34,
-        friction: 0.96
+        canWallJump: true,
+        wallSlideMaxSpeed: 32,
+        wallGravityMult: 0.2,
+        wallJumpHMult: 0.72,
+        wallJumpVMult: 0.66
     },
     ice: {
         id: "ice",
@@ -195,19 +201,23 @@ const MAP_MATERIALS = {
         category: "solid",
         defaultW: 80,
         defaultH: 18,
+        friction: 0,
+        restitution: 0.2,
         wallStick: false,
-        wallSlideMaxSpeed: 180,
-        wallGravityMult: 0.65,
-        wallJumpHMult: 0.95,
-        wallJumpVMult: 0.65,
-        friction: 0.14
+        canWallJump: false,
+        wallSlideMaxSpeed: 210,
+        wallGravityMult: 0.85,
+        wallJumpHMult: 0.6,
+        wallJumpVMult: 0.45
     },
     bounce: {
         id: "bounce",
-        label: "Resorte 🐾",
+        label: "Trampolín 🐾",
         category: "bounce",
         defaultW: 54,
         defaultH: 14,
+        friction: 0,
+        restitution: 1.2,
         bounceForce: 760
     },
     lava: {
@@ -215,7 +225,9 @@ const MAP_MATERIALS = {
         label: "Lava 🔥",
         category: "hazard",
         defaultW: 70,
-        defaultH: 14
+        defaultH: 14,
+        friction: 0,
+        restitution: 20
     },
     spawn: {
         id: "spawn",
@@ -982,7 +994,7 @@ function ensureEditorBarUi() {
     const statusSpan = document.createElement("span");
     statusSpan.id = "mapStudioStatus";
     statusSpan.style.cssText = "color:#94a3b8;font-size:11px;";
-    statusSpan.textContent = "Chocolate 🍫: escalada fluida al saltar pegado. Madera sin trepar.";
+    statusSpan.textContent = "Wall jump al caer • Chocolate (fricción 20) pegadizo • Hielo (fricción 0) sin wall jump.";
 
     topRow.appendChild(leftGroup);
     topRow.appendChild(statusSpan);
@@ -1037,7 +1049,7 @@ function ensureEditorBarUi() {
         { id: "bone", text: "🦴 Hueso" },
         { id: "chocolate", text: "🍫 Chocolate" },
         { id: "ice", text: "🧊 Hielo" },
-        { id: "bounce", text: "🐾 Resorte" },
+        { id: "bounce", text: "🐾 Trampolín" },
         { id: "lava", text: "🔥 Lava" },
         { id: "spawn", text: "🐕 Inicio" },
         { id: "bread", text: "🥖 Pan" },
@@ -1416,7 +1428,7 @@ function setEditorMode(enabled) {
     updateStudioStatus(
         editorActive
             ? "Editor activo: arrastra para crear bloques/zonas o clic para ubicar Inicio/Pan/Casita."
-            : "Chocolate 🍫: escalada fluida al saltar pegado. Madera sin trepar."
+            : "Wall jump al caer • Chocolate (fricción 20) pegadizo • Hielo (fricción 0) sin wall jump."
     );
 }
 
@@ -1749,9 +1761,25 @@ function applyEditorPlacement(startPt, endPt) {
     const y = rawH >= 10 ? Math.min(startPt.y, endPt.y) : Math.max(38, Math.min(canvas.height - height - 6, endPt.y - height / 2));
 
     if (mat.category === "solid") {
-        editorDraft.solids.push({ x, y, width, height, material: mat.id });
+        editorDraft.solids.push({
+            x,
+            y,
+            width,
+            height,
+            material: mat.id,
+            friction: mat.friction,
+            restitution: mat.restitution
+        });
     } else if (mat.category === "hazard") {
-        editorDraft.hazards.push({ x, y, width, height, material: mat.id });
+        editorDraft.hazards.push({
+            x,
+            y,
+            width,
+            height,
+            material: mat.id,
+            friction: mat.friction,
+            restitution: mat.restitution
+        });
     } else if (mat.category === "bounce") {
         editorDraft.springs.push({
             x,
@@ -1759,6 +1787,8 @@ function applyEditorPlacement(startPt, endPt) {
             width,
             height,
             material: mat.id,
+            friction: mat.friction,
+            restitution: mat.restitution,
             bounceForce: mat.bounceForce || 760
         });
     }
@@ -3026,6 +3056,32 @@ let goal = { x: 0, y: 0, width: 42, height: 54 };
 let gem = { x: 0, y: 0, width: 28, height: 20 };
 let particles = [];
 
+function getBlockMaterialSpec(block) {
+    const base = MAP_MATERIALS[(block && block.material) || "wood"] || MAP_MATERIALS.wood;
+    const friction = typeof block?.friction === "number" ? block.friction : base.friction;
+    const restitution = typeof block?.restitution === "number" ? block.restitution : base.restitution;
+    const wallStick =
+        typeof block?.wallStick === "boolean"
+            ? block.wallStick
+            : base.id === "ice"
+                ? friction > 0.04
+                : base.wallStick;
+    const canWallJump =
+        typeof block?.canWallJump === "boolean"
+            ? block.canWallJump
+            : base.id === "ice"
+                ? friction > 0.04
+                : base.canWallJump;
+
+    return {
+        ...base,
+        friction,
+        restitution,
+        wallStick,
+        canWallJump
+    };
+}
+
 function isLocalPlayerGuide() {
     if (currentMode.id !== "guia") return false;
     if (!mySocketId || !currentGuideId) return true;
@@ -3144,6 +3200,7 @@ function createRunner(name, color, hat, speed) {
         wallJumpCooldown: 0,
         lastWallSide: 0,
         wallCoyoteTimer: 0,
+        wallTouchReady: false,
         coyoteTimer: 0,
         fallJumpWindow: 0,
         jumpBufferTimer: 0,
@@ -3156,7 +3213,9 @@ function createRunner(name, color, hat, speed) {
         standingPlatform: null,
         touchingWall: 0,
         wallMaterial: "wood",
+        wallBlockSpec: null,
         contactMaterial: "wood",
+        contactBlockSpec: null,
         isClimbing: false,
         hasGem: false,
         firsts: 0,
@@ -3404,6 +3463,7 @@ function respawnPlayer(reason = "¡Golpe en zona de peligro! Volviste al inicio.
     player.wallJumpCooldown = 0;
     player.lastWallSide = 0;
     player.wallCoyoteTimer = 0;
+    player.wallTouchReady = false;
     player.coyoteTimer = 0;
     player.fallJumpWindow = 0;
     player.jumpBufferTimer = 0;
@@ -3414,6 +3474,7 @@ function respawnPlayer(reason = "¡Golpe en zona de peligro! Volviste al inicio.
     player.standingPlatform = null;
     player.touchingWall = 0;
     player.wallMaterial = "wood";
+    player.wallBlockSpec = null;
     player.isClimbing = false;
     player.hasGem = false;
     player.stamina = player.maxStamina;
@@ -3449,6 +3510,7 @@ function applyWorldData(mapData, customMessage = null) {
     player.wallJumpCooldown = 0;
     player.lastWallSide = 0;
     player.wallCoyoteTimer = 0;
+    player.wallTouchReady = false;
     player.coyoteTimer = 0;
     player.fallJumpWindow = 0;
     player.jumpBufferTimer = 0;
@@ -3459,6 +3521,7 @@ function applyWorldData(mapData, customMessage = null) {
     player.standingPlatform = null;
     player.touchingWall = 0;
     player.wallMaterial = "wood";
+    player.wallBlockSpec = null;
     player.isClimbing = false;
     player.hasGem = false;
     player.stamina = player.maxStamina;
@@ -3869,18 +3932,20 @@ function overlaps(a, b) {
     );
 }
 
+// Reglas basadas en materiales (fricción / restitución), wall jump cayendo y chocolate pegadizo
 function stepRunner(runner, controls, dt) {
     if (!canvas) return;
 
+    const breadInertiaMult = runner.hasGem ? 0.86 : 1.0;
+
     if (runner.onGround) {
-        runner.coyoteTimer = 0.16;
-        runner.fallJumpWindow = 0.16;
+        runner.coyoteTimer = 0.14;
+        runner.wallTouchReady = false;
         runner.climbSeqStep = 0;
         runner.climbSeqDir = 0;
         runner.climbSeqTimer = 0;
     } else {
         runner.coyoteTimer = Math.max(0, runner.coyoteTimer - dt);
-        runner.fallJumpWindow = Math.max(0, (runner.fallJumpWindow || 0) - dt);
     }
 
     if (controls.jumpPressed) {
@@ -3907,30 +3972,39 @@ function stepRunner(runner, controls, dt) {
 
     if (runner.touchingWall !== 0) {
         runner.lastWallSide = runner.touchingWall;
-        runner.wallCoyoteTimer = 0.24;
+        runner.wallCoyoteTimer = 0.18;
+        // Al tocar la pared cayendo o pegado, se habilita el siguiente impulso de pared
+        if (runner.vy >= -40 || controls.dir === runner.touchingWall) {
+            runner.wallTouchReady = true;
+        }
     } else {
         runner.wallCoyoteTimer = Math.max(0, (runner.wallCoyoteTimer || 0) - dt);
         if (runner.wallCoyoteTimer === 0) {
             runner.lastWallSide = 0;
+            runner.wallTouchReady = false;
         }
     }
 
-    const groundMat = MAP_MATERIALS[runner.contactMaterial] || MAP_MATERIALS.wood;
-    const isIceSlide = runner.onGround && groundMat.id === "ice" && controls.dir === 0 && runner.wallJumpLock === 0;
+    const groundSpec = runner.contactBlockSpec || MAP_MATERIALS[runner.contactMaterial] || MAP_MATERIALS.wood;
+    const isIceGround = groundSpec.id === "ice" && groundSpec.friction <= 0.04;
+    const isChocolateGround = groundSpec.id === "chocolate" || groundSpec.friction >= 10;
 
     if (runner.wallJumpLock === 0) {
-        if (isIceSlide) {
-            runner.vx *= Math.pow(0.18, dt);
-            if (Math.abs(runner.vx) < 4) runner.vx = 0;
-        } else if (runner.onGround && groundMat.id === "ice") {
-            const targetVx = controls.dir * runner.speed;
-            runner.vx += (targetVx - runner.vx) * Math.min(1, 6.5 * dt);
+        const moveSpeed = runner.speed * breadInertiaMult * (isChocolateGround ? 0.92 : 1.0);
+
+        if (runner.onGround && isIceGround && controls.dir === 0) {
+            runner.vx *= Math.pow(0.08, dt);
+            if (Math.abs(runner.vx) < 3) runner.vx = 0;
+        } else if (runner.onGround && isIceGround) {
+            const targetVx = controls.dir * moveSpeed;
+            runner.vx += (targetVx - runner.vx) * Math.min(1, 5.5 * dt);
         } else if (controls.dir !== 0) {
-            runner.vx = controls.dir * runner.speed;
+            runner.vx = controls.dir * moveSpeed;
         } else if (runner.onGround) {
-            runner.vx = 0;
+            runner.vx *= Math.pow(0.001, dt);
+            if (Math.abs(runner.vx) < 4) runner.vx = 0;
         } else {
-            runner.vx *= Math.pow(0.55, dt);
+            runner.vx *= Math.pow(0.45, dt);
             if (Math.abs(runner.vx) < 5) runner.vx = 0;
         }
     }
@@ -3943,6 +4017,7 @@ function stepRunner(runner, controls, dt) {
 
     runner.x += runner.vx * dt;
     runner.touchingWall = 0;
+    runner.wallBlockSpec = null;
     let underChocolate = false;
 
     if (runner.x < 0) {
@@ -3956,97 +4031,84 @@ function stepRunner(runner, controls, dt) {
 
     for (const block of allColliders) {
         if (overlaps(runner, block)) {
-            const bMat = block.material || "wood";
+            const spec = getBlockMaterialSpec(block);
             const isBelowBlockEdge = runner.y >= block.y + block.height - 6;
 
-            if (bMat === "chocolate" && isBelowBlockEdge) {
+            if (spec.id === "chocolate" && isBelowBlockEdge) {
                 underChocolate = true;
                 continue;
             }
 
-            runner.wallMaterial = bMat;
-            runner.contactMaterial = bMat;
+            runner.wallMaterial = spec.id;
+            runner.wallBlockSpec = spec;
 
             if (
                 runner.vx > 0 ||
                 (runner.vx === 0 && runner.x + runner.width - block.x < block.x + block.width - runner.x)
             ) {
                 runner.x = block.x - runner.width;
-                if (bMat !== "wood") {
-                    runner.touchingWall = 1;
-                }
+                runner.touchingWall = 1;
                 if (runner.vx > 0) runner.vx = 0;
             } else {
                 runner.x = block.x + block.width;
-                if (bMat !== "wood") {
-                    runner.touchingWall = -1;
-                }
+                runner.touchingWall = -1;
                 if (runner.vx < 0) runner.vx = 0;
             }
         }
     }
 
-    const wallInfo = MAP_MATERIALS[runner.wallMaterial] || MAP_MATERIALS.wood;
+    const wallSpec = runner.wallBlockSpec || MAP_MATERIALS[runner.wallMaterial] || MAP_MATERIALS.wood;
     const activeWallSide = runner.touchingWall !== 0 ? runner.touchingWall : (runner.lastWallSide || 0);
+    const isChocolateWall = wallSpec.id === "chocolate" || wallSpec.friction >= 10;
+    const isIceWallNoClimb = wallSpec.id === "ice" && wallSpec.friction <= 0.04;
+
     const holdingIntoWall =
         !runner.onGround &&
         !underChocolate &&
-        runner.touchingWall !== 0 &&
-        controls.dir === runner.touchingWall;
-
-    const isChocolateCling =
-        !underChocolate &&
-        wallInfo.id === "chocolate" &&
-        !runner.onGround &&
-        runner.touchingWall !== 0 &&
-        (holdingIntoWall || runner.vy > 0);
-
-    const isWallSliding =
-        !underChocolate &&
-        !runner.onGround &&
-        runner.touchingWall !== 0 &&
-        wallInfo.wallStick &&
-        wallInfo.id !== "wood" &&
-        (runner.vy > 0 || holdingIntoWall);
-
-    runner.isClimbing = isWallSliding;
+        activeWallSide !== 0 &&
+        controls.dir === activeWallSide;
 
     const pushingAwayFromWall =
-        (activeWallSide === 1 && controls.dir === -1) ||
-        (activeWallSide === -1 && controls.dir === 1);
-
-    const canClimbChocolateStep =
-        !underChocolate &&
-        wallInfo.id === "chocolate" &&
         !runner.onGround &&
+        !underChocolate &&
+        activeWallSide !== 0 &&
+        controls.dir === -activeWallSide;
+
+    // Pista visual: al tocar una pared escalable cayendo/pegado se activa la animación de escalar
+    const isWallClimbingPose =
+        !runner.onGround &&
+        !underChocolate &&
+        !isIceWallNoClimb &&
         runner.touchingWall !== 0 &&
-        controls.jumpPressed &&
+        (runner.vy > 0 || holdingIntoWall || isChocolateWall);
+
+    runner.isClimbing = isWallClimbingPose;
+
+    const wallAllowsJump =
+        !runner.onGround &&
+        !underChocolate &&
+        !isIceWallNoClimb &&
+        wallSpec.canWallJump !== false &&
+        activeWallSide !== 0 &&
+        (runner.wallTouchReady || isChocolateWall) &&
         (runner.wallJumpCooldown || 0) <= 0;
 
-    const canWallClimbOrJump =
-        !underChocolate &&
-        wallInfo.id !== "chocolate" &&
-        wallInfo.id !== "wood" &&
-        wallInfo.wallStick &&
-        !runner.onGround &&
-        activeWallSide !== 0 &&
-        (runner.wallJumpCooldown || 0) <= 0 &&
-        (holdingIntoWall || pushingAwayFromWall);
-
+    // 1) Salto normal desde el suelo o coyote time
     if (runner.jumpBufferTimer > 0 && runner.coyoteTimer > 0) {
         runner.vy = -runner.jumpForce;
         runner.onGround = false;
         runner.standingPlatform = null;
         runner.coyoteTimer = 0;
-        runner.fallJumpWindow = 0;
         runner.jumpBufferTimer = 0;
         runner.wallJumpCooldown = 0;
+        runner.wallTouchReady = false;
+
         spawnParticles(
             runner.x + runner.width / 2,
             runner.y + runner.height,
             8,
             {
-                color: groundMat.id === "ice" ? "#bae6fd" : "#cbd5e1",
+                color: isIceGround ? "#bae6fd" : "#cbd5e1",
                 minSpeed: 35,
                 maxSpeed: 120,
                 life: 0.28,
@@ -4055,13 +4117,36 @@ function stepRunner(runner, controls, dt) {
                 spreadAngle: Math.PI * 1.1
             }
         );
-    } else if (canClimbChocolateStep) {
-        const climbDir = controls.dir !== 0 ? controls.dir : runner.touchingWall;
-        runner.vy = -runner.jumpForce * 0.58;
-        runner.vx = climbDir * runner.speed * 0.35;
-        runner.facing = runner.touchingWall;
-        runner.wallJumpLock = 0.03;
-        runner.wallJumpCooldown = 0.14;
+    }
+    // 2) Wall jump / escalada en pared (incluyendo chocolate pegadizo y secuencia de teclas)
+    else if (runner.jumpBufferTimer > 0 && wallAllowsJump && (holdingIntoWall || pushingAwayFromWall || isChocolateWall)) {
+        const vMult = isChocolateWall ? 0.68 : (wallSpec.wallJumpVMult || 0.68);
+        const hMult = isChocolateWall ? 0.62 : (wallSpec.wallJumpHMult || 0.85);
+
+        if (isChocolateWall && holdingIntoWall) {
+            // Versión fácil de chocolate: pegado a la pared + salto repetido sube paso a paso
+            runner.vy = -runner.jumpForce * vMult * breadInertiaMult;
+            runner.vx = activeWallSide * runner.speed * 0.35;
+            runner.facing = activeWallSide;
+            runner.wallJumpLock = 0.03;
+        } else if (holdingIntoWall) {
+            // Escalar/impulsar pegado a la pared (secuencia rítmica / espaldas)
+            runner.vy = -runner.jumpForce * vMult * breadInertiaMult;
+            runner.vx = activeWallSide * runner.speed * 0.42;
+            runner.facing = activeWallSide;
+            runner.wallJumpLock = 0.04;
+        } else {
+            // Impulso alejándose de la pared (wall jump clásico)
+            const kickDir = -activeWallSide;
+            runner.vy = -runner.jumpForce * vMult * breadInertiaMult;
+            runner.vx = kickDir * runner.speed * hMult;
+            runner.facing = kickDir;
+            runner.wallJumpLock = 0.08;
+        }
+
+        // Requiere volver a tocar la pared cayendo para otro salto en pared
+        runner.wallTouchReady = false;
+        runner.wallJumpCooldown = 0.12;
         runner.jumpBufferTimer = 0;
         runner.standingPlatform = null;
 
@@ -4070,53 +4155,34 @@ function stepRunner(runner, controls, dt) {
             runner.y + runner.height / 2,
             6,
             {
-                color: "#78350f",
+                color: isChocolateWall ? "#78350f" : "#e2e8f0",
                 minSpeed: 35,
-                maxSpeed: 95,
+                maxSpeed: 100,
                 life: 0.22,
                 gravity: 240,
                 baseAngle: -Math.PI / 2,
-                spreadAngle: Math.PI * 0.5
+                spreadAngle: Math.PI * 0.6
             }
         );
-    } else if (runner.jumpBufferTimer > 0 && canWallClimbOrJump) {
-        const vMult = wallInfo.wallJumpVMult || 0.56;
-        const hMult = wallInfo.wallJumpHMult || 0.85;
-
-        if (holdingIntoWall) {
-            runner.vy = -runner.jumpForce * vMult;
-            runner.vx = activeWallSide * runner.speed * 0.45;
-            runner.facing = activeWallSide;
-            runner.wallJumpLock = 0.04;
-            runner.wallJumpCooldown = 0.14;
-        } else {
-            const kickDir = -activeWallSide;
-            runner.vy = -runner.jumpForce * vMult;
-            runner.vx = kickDir * runner.speed * hMult;
-            runner.facing = kickDir;
-            runner.wallJumpLock = 0.09;
-            runner.wallJumpCooldown = 0.14;
-            runner.lastWallSide = 0;
-            runner.wallCoyoteTimer = 0;
-        }
-
-        runner.touchingWall = 0;
-        runner.standingPlatform = null;
-        runner.jumpBufferTimer = 0;
     }
 
-    if (isChocolateCling) {
-        runner.vy = Math.min(runner.vy, 35);
+    // Gravedad y deslizamiento en pared
+    const touchingClimbableWall =
+        !underChocolate &&
+        !runner.onGround &&
+        runner.touchingWall !== 0 &&
+        !isIceWallNoClimb &&
+        wallSpec.wallStick;
+
+    if (isChocolateWall && !underChocolate && !runner.onGround && runner.touchingWall !== 0 && runner.vy > 0) {
+        // Chocolate (fricción 20): te pega fuertemente al caer
+        runner.vy = Math.min(runner.vy, wallSpec.wallSlideMaxSpeed || 32);
     } else {
-        const useWallGrav = !underChocolate && !runner.onGround && runner.touchingWall !== 0 && wallInfo.wallStick;
-        const effectiveGravity = useWallGrav
-            ? runner.gravity * (wallInfo.wallGravityMult || 0.3)
-            : runner.gravity;
+        const gravMult = touchingClimbableWall ? (wallSpec.wallGravityMult || 0.5) : 1.0;
+        runner.vy += runner.gravity * gravMult * dt;
 
-        runner.vy += effectiveGravity * dt;
-
-        if (useWallGrav && runner.vy > 0) {
-            const maxSlide = wallInfo.wallSlideMaxSpeed || 55;
+        if (touchingClimbableWall && runner.vy > 0) {
+            const maxSlide = wallSpec.wallSlideMaxSpeed || 125;
             if (runner.vy > maxSlide) {
                 runner.vy = maxSlide;
             }
@@ -4129,13 +4195,20 @@ function stepRunner(runner, controls, dt) {
 
     for (const block of allColliders) {
         if (overlaps(runner, block)) {
+            const spec = getBlockMaterialSpec(block);
             if (runner.vy >= 0) {
                 runner.y = block.y - runner.height;
-                runner.vy = 0;
-                runner.onGround = true;
-                runner.contactMaterial = block.material || "wood";
-                if (movingPlatforms.includes(block)) {
-                    runner.standingPlatform = block;
+                if (spec.restitution > 0.25 && runner.vy > 180) {
+                    runner.vy = -runner.vy * Math.min(1.2, spec.restitution);
+                    runner.onGround = false;
+                } else {
+                    runner.vy = 0;
+                    runner.onGround = true;
+                    runner.contactMaterial = spec.id;
+                    runner.contactBlockSpec = spec;
+                    if (movingPlatforms.includes(block)) {
+                        runner.standingPlatform = block;
+                    }
                 }
             } else if (runner.vy < 0) {
                 runner.y = block.y + block.height;
@@ -4146,8 +4219,9 @@ function stepRunner(runner, controls, dt) {
 
     for (const sp of springs) {
         if (overlaps(runner, sp)) {
+            const bounceVel = sp.bounceForce || 760;
             runner.y = sp.y - runner.height;
-            runner.vy = -(sp.bounceForce || 760);
+            runner.vy = -bounceVel;
             runner.onGround = false;
             runner.standingPlatform = null;
         }
