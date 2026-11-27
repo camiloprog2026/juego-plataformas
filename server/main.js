@@ -970,7 +970,7 @@ function ensureEditorBarUi() {
     const statusSpan = document.createElement("span");
     statusSpan.id = "mapStudioStatus";
     statusSpan.style.cssText = "color:#94a3b8;font-size:11px;";
-    statusSpan.textContent = "Materiales: Madera, Hueso 🦴, Chocolate 🍫, Hielo 🧊, Resorte 🐾 y Lava 🔥.";
+    statusSpan.textContent = "Escala pegado a la pared con W / ↑. Materiales: Madera, Hueso 🦴, Chocolate 🍫, Hielo 🧊, Resorte 🐾 y Lava 🔥.";
 
     topRow.appendChild(leftGroup);
     topRow.appendChild(statusSpan);
@@ -1404,7 +1404,7 @@ function setEditorMode(enabled) {
     updateStudioStatus(
         editorActive
             ? "Editor activo: arrastra para crear bloques/zonas o clic para ubicar Inicio/Pan/Casita."
-            : "Materiales: Madera, Hueso 🦴, Chocolate 🍫, Hielo 🧊, Resorte 🐾 y Lava 🔥."
+            : "Escala pegado a la pared con W / ↑. Materiales: Madera, Hueso 🦴, Chocolate 🍫, Hielo 🧊, Resorte 🐾 y Lava 🔥."
     );
 }
 
@@ -1533,7 +1533,7 @@ function approveMapById(mapId, targetRoom = "all") {
             if (newIdx >= 0) {
                 setEditorMode(false);
                 currentMapIndex = newIdx;
-                applyWorldData(rotation[newIdx], `¡Nuevo mapa aprobado en ${currentRoom}: ${approved.name}!`);
+                applyWorldData(rotation[newIdx], `¡Camilo envió "${approved.name}" a ${currentRoom}!`);
             }
         }
     }
@@ -3768,14 +3768,20 @@ try {
 
 setInterval(sendPlayerState, 50);
 
+// Controles estilo Transformice:
+// - A/D o Flechas izq/der: moverse y pegarse a paredes
+// - W o Flecha arriba (mientras estás pegado a una pared): trepar hacia arriba (y si se pulsa estando en el aire sin pared o con Espacio, salta)
+// - Shift o E: trepar pegado a la pared
 const keys = {
     left: false,
     right: false,
-    jump: false,
-    climb: false
+    up: false,
+    spaceJump: false,
+    climbExtra: false
 };
 
 let jumpJustPressed = false;
+let climbUpPulseTimer = 0;
 
 function isTypingInInput() {
     const active = document.activeElement;
@@ -3789,13 +3795,28 @@ window.addEventListener("keydown", (e) => {
     const key = e.key.toLowerCase();
     if (e.key === "ArrowLeft" || key === "a") keys.left = true;
     if (e.key === "ArrowRight" || key === "d") keys.right = true;
-    if (e.key === "ArrowUp" || key === "w" || e.code === "Space") {
-        if (!keys.jump && !e.repeat) {
+
+    if (e.key === "ArrowUp" || key === "w") {
+        if (!keys.up && !e.repeat) {
+            // Si no está pegado a la pared, cuenta como salto; si está pegado, da impulso de escalada estilo Transformice
+            if (player.touchingWall === 0) {
+                jumpJustPressed = true;
+            } else {
+                climbUpPulseTimer = 0.14;
+            }
+        }
+        keys.up = true;
+    }
+
+    if (e.code === "Space") {
+        if (!keys.spaceJump && !e.repeat) {
             jumpJustPressed = true;
         }
-        keys.jump = true;
+        keys.spaceJump = true;
     }
-    if (e.key === "Shift" || key === "e") keys.climb = true;
+
+    if (e.key === "Shift" || key === "e") keys.climbExtra = true;
+
     if (key === "q" && !e.repeat && !editorActive) {
         placeGuidePlank(
             player.x + player.width / 2 + player.facing * 55,
@@ -3812,8 +3833,9 @@ window.addEventListener("keyup", (e) => {
     const key = e.key.toLowerCase();
     if (e.key === "ArrowLeft" || key === "a") keys.left = false;
     if (e.key === "ArrowRight" || key === "d") keys.right = false;
-    if (e.key === "ArrowUp" || key === "w" || e.code === "Space") keys.jump = false;
-    if (e.key === "Shift" || key === "e") keys.climb = false;
+    if (e.key === "ArrowUp" || key === "w") keys.up = false;
+    if (e.code === "Space") keys.spaceJump = false;
+    if (e.key === "Shift" || key === "e") keys.climbExtra = false;
 });
 
 function overlaps(a, b) {
@@ -3827,6 +3849,10 @@ function overlaps(a, b) {
 
 function stepRunner(runner, controls, dt) {
     if (!canvas) return;
+
+    if (climbUpPulseTimer > 0) {
+        climbUpPulseTimer = Math.max(0, climbUpPulseTimer - dt);
+    }
 
     if (runner.onGround) {
         runner.coyoteTimer = 0.1;
@@ -3895,9 +3921,18 @@ function stepRunner(runner, controls, dt) {
         }
     }
 
+    // Escalada estilo Transformice: solo trepa si está pegado a la pared (touchingWall !== 0)
+    // y presiona W / Flecha arriba (controls.climbUp) o Shift/E (controls.climbExtra)
+    const wantsClimb = Boolean(controls.climbUp || climbUpPulseTimer > 0 || controls.climbExtra);
+    runner.isClimbing =
+        runner.wallJumpLock === 0 &&
+        runner.touchingWall !== 0 &&
+        wantsClimb &&
+        (currentMode.infiniteStamina || runner.stamina > 0);
+
     let jumpedThisStep = false;
 
-    if (runner.jumpBufferTimer > 0 && runner.coyoteTimer > 0) {
+    if (runner.jumpBufferTimer > 0 && runner.coyoteTimer > 0 && !runner.isClimbing) {
         runner.vy = -runner.jumpForce;
         runner.onGround = false;
         runner.standingPlatform = null;
@@ -3918,7 +3953,13 @@ function stepRunner(runner, controls, dt) {
                 spreadAngle: Math.PI * 1.1
             }
         );
-    } else if (!jumpedThisStep && controls.jumpPressed && runner.touchingWall !== 0 && !runner.onGround) {
+    } else if (
+        !jumpedThisStep &&
+        controls.jumpPressed &&
+        runner.touchingWall !== 0 &&
+        !runner.onGround &&
+        !controls.climbUp
+    ) {
         const wallMat = MAP_MATERIALS[runner.contactMaterial] || MAP_MATERIALS.wood;
         const wallJumpMult = wallMat.id === "chocolate" ? 0.72 : 0.95;
         runner.vy = -runner.jumpForce * wallJumpMult;
@@ -3944,18 +3985,13 @@ function stepRunner(runner, controls, dt) {
         );
     }
 
-    runner.isClimbing =
-        runner.wallJumpLock === 0 &&
-        runner.touchingWall !== 0 &&
-        controls.climb &&
-        (currentMode.infiniteStamina || runner.stamina > 0);
-
     if (runner.isClimbing) {
         const wallMat = MAP_MATERIALS[runner.contactMaterial] || MAP_MATERIALS.wood;
         const climbMult = wallMat.climbSpeedMult || 1;
         const drainMult = wallMat.staminaDrainMult || 1;
+        const pulseBoost = climbUpPulseTimer > 0 ? 1.25 : 1;
 
-        runner.vy = -runner.climbSpeed * climbMult;
+        runner.vy = -runner.climbSpeed * climbMult * pulseBoost;
         if (!currentMode.infiniteStamina) {
             runner.stamina = Math.max(0, runner.stamina - 42 * drainMult * dt);
         }
@@ -4213,7 +4249,8 @@ function update(dt) {
         {
             dir: playerDir,
             jumpPressed: jumpJustPressed,
-            climb: keys.climb
+            climbUp: keys.up,
+            climbExtra: keys.climbExtra
         },
         dt
     );
