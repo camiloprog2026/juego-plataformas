@@ -13,12 +13,6 @@ const APPROVED_MAPS_FILE = path.join(__dirname, "approved_maps.json");
 const PENDING_MAPS_FILE = path.join(__dirname, "pending_maps.json");
 const ADMIN_USERNAME = "camilo";
 
-const WOMPI_PRIVATE_KEY = process.env.WOMPI_PRIVATE_KEY || "";
-const WOMPI_API_BASE =
-    process.env.WOMPI_ENV === "sandbox"
-        ? "https://sandbox.wompi.co/v1"
-        : "https://production.wompi.co/v1";
-
 const GEM_PACKAGES = {
     pkg_10: { id: "pkg_10", gems: 10, cop: 2000 },
     pkg_25: { id: "pkg_25", gems: 25, cop: 4500 },
@@ -91,31 +85,15 @@ function persistApprovedMaps() {
     db.syncApprovedMaps(approvedMapsDb);
 }
 
-async function fetchWompiTransaction(transactionId) {
-    if (!WOMPI_PRIVATE_KEY) {
-        throw new Error("El servidor no tiene configurada WOMPI_PRIVATE_KEY.");
-    }
-
-    const cleanId = encodeURIComponent(String(transactionId || "").trim());
-    const response = await fetch(`${WOMPI_API_BASE}/transactions/${cleanId}`, {
-        method: "GET",
-        headers: {
-            Authorization: `Bearer ${WOMPI_PRIVATE_KEY}`,
-            Accept: "application/json"
+function getPendingNequiOrders() {
+    const list = [];
+    for (const [orderKey, order] of Object.entries(nequiOrdersDb)) {
+        if (order && order.status === "pending") {
+            list.push({ orderKey, ...order });
         }
-    });
-
-    if (response.status === 404) {
-        return null;
     }
-
-    const payload = await response.json().catch(() => null);
-    if (!response.ok || !payload || !payload.data) {
-        const detail = payload?.error?.reason || payload?.error?.message || `HTTP ${response.status}`;
-        throw new Error(`Error consultando Wompi: ${detail}`);
-    }
-
-    return payload.data;
+    list.sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
+    return list;
 }
 
 const TOTAL_MAPS = 4;
@@ -307,6 +285,19 @@ function broadcastAll(payload) {
     }
 }
 
+function notifyAdmins(payload) {
+    const raw = JSON.stringify(payload);
+    for (const client of clients.values()) {
+        if (
+            client.ws.readyState === WebSocket.OPEN &&
+            client.accountUsername &&
+            String(client.accountUsername).toLowerCase() === ADMIN_USERNAME
+        ) {
+            client.ws.send(raw);
+        }
+    }
+}
+
 function serializeClientState(client) {
     const acc = client.accountUsername ? accountsDb[client.accountUsername] : null;
     return {
@@ -453,7 +444,7 @@ wss.on("connection", (ws) => {
     clients.set(id, client);
     joinClientToRoom(client, "sala-1");
 
-    ws.on("message", async (rawMessage) => {
+    ws.on("message", (rawMessage) => {
         let msg;
         try {
             msg = JSON.parse(rawMessage.toString());
@@ -547,6 +538,7 @@ wss.on("connection", (ws) => {
                     account: getPublicAccountData(acc),
                     approvedCustomMaps: approvedMapsDb,
                     pendingCustomMaps: isAdmin ? Array.from(pendingMapsDb.values()) : [],
+                    pendingNequiOrders: isAdmin ? getPendingNequiOrders() : [],
                     leaderboard: getLeaderboardData()
                 })
             );
@@ -585,21 +577,11 @@ wss.on("connection", (ws) => {
             pendingMapsDb.set(submitted.id, submitted);
             persistPendingMap(submitted);
 
-            for (const c of clients.values()) {
-                if (
-                    c.ws.readyState === WebSocket.OPEN &&
-                    c.accountUsername &&
-                    String(c.accountUsername).toLowerCase() === ADMIN_USERNAME
-                ) {
-                    c.ws.send(
-                        JSON.stringify({
-                            type: "custom_map_status",
-                            message: `Nuevo mapa "${submitted.name}" enviado por ${submitted.author}.`,
-                            pendingCustomMaps: Array.from(pendingMapsDb.values())
-                        })
-                    );
-                }
-            }
+            notifyAdmins({
+                type: "custom_map_status",
+                message: `Nuevo mapa "${submitted.name}" enviado por ${submitted.author}.`,
+                pendingCustomMaps: Array.from(pendingMapsDb.values())
+            });
             return;
         }
 
@@ -672,21 +654,22 @@ wss.on("connection", (ws) => {
             return;
         }
 
+        // 1) El jugador registra su comprobante de Nequi Negocios -> queda PENDIENTE de revisión del admin
         if (msg.type === "nequi_payment_submit") {
             if (!client.accountUsername || !accountsDb[client.accountUsername]) {
                 ws.send(
                     JSON.stringify({
                         type: "shop_result",
                         ok: false,
-                        error: "Inicia sesión con tu cuenta para acreditar gemas."
+                        error: "Inicia sesión con tu cuenta para registrar un pago Nequi."
                     })
                 );
                 return;
             }
 
             const pkg = GEM_PACKAGES[msg.packageId];
-            const reference = String(msg.reference || "").trim().slice(0, 48);
-            const transactionId = String(msg.receiptCode || "").trim().slice(0, 64);
+            const reference = String(msg.reference || "").trim().slice(0, 40);
+            const receiptCode = String(msg.receiptCode || "").trim().slice(0, 48);
 
             if (!pkg) {
                 ws.send(
@@ -699,107 +682,150 @@ wss.on("connection", (ws) => {
                 return;
             }
 
-            if (!/^[a-zA-Z0-9_-]{6,64}$/.test(transactionId)) {
+            if (receiptCode.length < 4) {
                 ws.send(
                     JSON.stringify({
                         type: "shop_result",
                         ok: false,
-                        error: "Ingresa el ID de transacción válido de Wompi (ej. 123456-1732720000-12345)."
+                        error: "Ingresa el código o referencia del comprobante de Nequi Negocios."
                     })
                 );
                 return;
             }
 
-            const txKey = `wompi_tx:${transactionId.toLowerCase()}`;
-            if (nequiOrdersDb[txKey]) {
+            const duplicateKey = `receipt:${receiptCode.toLowerCase()}`;
+            if (nequiOrdersDb[duplicateKey]) {
+                const prevStatus = nequiOrdersDb[duplicateKey].status || "pending";
                 ws.send(
                     JSON.stringify({
                         type: "shop_result",
                         ok: false,
-                        error: "Esa transacción de Wompi ya fue acreditada anteriormente."
+                        error:
+                            prevStatus === "approved"
+                                ? "Ese comprobante ya fue aprobado y acreditado anteriormente."
+                                : prevStatus === "rejected"
+                                    ? "Ese comprobante fue rechazado por el administrador."
+                                    : "Ese comprobante ya está enviado y pendiente de validación por Camilo."
                     })
                 );
                 return;
             }
 
-            try {
-                const tx = await fetchWompiTransaction(transactionId);
+            const orderId = reference || `NEQUI-${Date.now()}`;
+            nequiOrdersDb[duplicateKey] = {
+                orderId,
+                username: client.accountUsername,
+                packageId: pkg.id,
+                cop: pkg.cop,
+                gems: pkg.gems,
+                receiptCode,
+                status: "pending",
+                createdAt: new Date().toISOString()
+            };
+            persistNequiOrder(duplicateKey);
 
-                if (!tx) {
-                    ws.send(
-                        JSON.stringify({
-                            type: "shop_result",
-                            ok: false,
-                            error: "No existe ninguna transacción con ese ID en Wompi."
-                        })
-                    );
-                    return;
-                }
+            // Notificar en tiempo real a Camilo si está conectado
+            notifyAdmins({
+                type: "nequi_orders_updated",
+                systemMessage: `💜 Pago Nequi pendiente de "${client.accountUsername}": $${pkg.cop.toLocaleString("es-CO")} COP (${pkg.gems} 💎) • Comprobante: ${receiptCode}`,
+                pendingNequiOrders: getPendingNequiOrders()
+            });
 
-                if (tx.status !== "APPROVED") {
-                    ws.send(
-                        JSON.stringify({
-                            type: "shop_result",
-                            ok: false,
-                            error: `El pago en Wompi aún no está aprobado (estado actual: ${tx.status}).`
-                        })
-                    );
-                    return;
-                }
+            ws.send(
+                JSON.stringify({
+                    type: "shop_result",
+                    ok: true,
+                    pending: true,
+                    message: `Solicitud enviada (${receiptCode} • $${pkg.cop.toLocaleString("es-CO")} COP). Apenas Camilo verifique el pago en Nequi Negocios recibirás tus +${pkg.gems} 💎.`,
+                    account: getPublicAccountData(accountsDb[client.accountUsername]),
+                    leaderboard: getLeaderboardData()
+                })
+            );
+            return;
+        }
 
-                const expectedCents = Number(pkg.cop) * 100;
-                const paidCents = Number(tx.amount_in_cents);
-                if (!Number.isFinite(paidCents) || paidCents < expectedCents) {
-                    ws.send(
-                        JSON.stringify({
-                            type: "shop_result",
-                            ok: false,
-                            error: `El monto pagado en Wompi ($${(paidCents / 100).toLocaleString("es-CO")} COP) no cubre el paquete de $${pkg.cop.toLocaleString("es-CO")} COP.`
-                        })
-                    );
-                    return;
-                }
-
-                nequiOrdersDb[txKey] = {
-                    provider: "wompi",
-                    transactionId: String(tx.id),
-                    wompiReference: tx.reference || null,
-                    clientReference: reference || null,
-                    status: tx.status,
-                    paymentMethodType: tx.payment_method_type || null,
-                    username: client.accountUsername,
-                    packageId: pkg.id,
-                    cop: pkg.cop,
-                    expectedCents,
-                    paidCents,
-                    gems: pkg.gems,
-                    createdAt: new Date().toISOString()
-                };
-                persistNequiOrder(txKey);
-
-                const acc = accountsDb[client.accountUsername];
-                acc.gems = (Number(acc.gems) || 0) + pkg.gems;
-                persistAccount(client.accountUsername);
-
-                ws.send(
-                    JSON.stringify({
-                        type: "shop_result",
-                        ok: true,
-                        message: `Pago Wompi aprobado (${tx.id}) por $${(paidCents / 100).toLocaleString("es-CO")} COP: +${pkg.gems} 💎 acreditadas.`,
-                        account: getPublicAccountData(acc),
-                        leaderboard: getLeaderboardData()
-                    })
-                );
-            } catch (err) {
-                console.error("[Wompi verify ERROR]", err);
-                ws.send(
-                    JSON.stringify({
-                        type: "shop_result",
-                        ok: false,
-                        error: err.message || "No se pudo verificar el pago con Wompi."
-                    })
-                );
+        // 2) Camilo (admin) aprueba o rechaza el pago Nequi tras verificar en Nequi Negocios
+        if (msg.type === "moderate_nequi_order") {
+            if (!client.accountUsername || String(client.accountUsername).toLowerCase() !== ADMIN_USERNAME) {
+                return;
             }
+
+            const orderKey = String(msg.orderKey || "").trim();
+            const decision = msg.decision === "approve" ? "approve" : "reject";
+            const order = nequiOrdersDb[orderKey];
+
+            if (!order || order.status !== "pending") {
+                ws.send(
+                    JSON.stringify({
+                        type: "nequi_orders_updated",
+                        message: "Esa solicitud ya fue procesada o no existe.",
+                        pendingNequiOrders: getPendingNequiOrders()
+                    })
+                );
+                return;
+            }
+
+            order.status = decision === "approve" ? "approved" : "rejected";
+            order.reviewedBy = ADMIN_USERNAME;
+            order.reviewedAt = new Date().toISOString();
+            persistNequiOrder(orderKey);
+
+            if (decision === "approve") {
+                const targetAcc = accountsDb[order.username];
+                if (targetAcc) {
+                    targetAcc.gems = (Number(targetAcc.gems) || 0) + (Number(order.gems) || 0);
+                    persistAccount(order.username);
+
+                    // Si el jugador está conectado ahora mismo, actualizar su saldo en vivo
+                    for (const c of clients.values()) {
+                        if (c.ws.readyState === WebSocket.OPEN && c.accountUsername === order.username) {
+                            c.ws.send(
+                                JSON.stringify({
+                                    type: "shop_result",
+                                    ok: true,
+                                    message: `✅ ¡Pago Nequi aprobado (${order.receiptCode})! Se acreditaron +${order.gems} 💎 a tu cuenta.`,
+                                    account: getPublicAccountData(targetAcc),
+                                    leaderboard: getLeaderboardData()
+                                })
+                            );
+                        }
+                    }
+                }
+            } else {
+                for (const c of clients.values()) {
+                    if (c.ws.readyState === WebSocket.OPEN && c.accountUsername === order.username) {
+                        c.ws.send(
+                            JSON.stringify({
+                                type: "shop_result",
+                                ok: false,
+                                error: `❌ Tu comprobante Nequi (${order.receiptCode}) fue rechazado por no encontrarse el pago.`
+                            })
+                        );
+                    }
+                }
+            }
+
+            notifyAdmins({
+                type: "nequi_orders_updated",
+                message:
+                    decision === "approve"
+                        ? `Pago de ${order.username} (${order.receiptCode}) aprobado: +${order.gems} 💎.`
+                        : `Pago de ${order.username} (${order.receiptCode}) rechazado.`,
+                pendingNequiOrders: getPendingNequiOrders()
+            });
+            return;
+        }
+
+        if (msg.type === "get_pending_nequi_orders") {
+            if (!client.accountUsername || String(client.accountUsername).toLowerCase() !== ADMIN_USERNAME) {
+                return;
+            }
+            ws.send(
+                JSON.stringify({
+                    type: "nequi_orders_updated",
+                    pendingNequiOrders: getPendingNequiOrders()
+                })
+            );
             return;
         }
 

@@ -476,6 +476,112 @@ const rankingMyPosition = document.getElementById("rankingMyPosition");
 const rankingGapInfo = document.getElementById("rankingGapInfo");
 const rankingList = document.getElementById("rankingList");
 
+const openNequiAdminBtn = document.getElementById("openNequiAdminBtn");
+const nequiAdminModal = document.getElementById("nequiAdminModal");
+const nequiAdminList = document.getElementById("nequiAdminList");
+const nequiAdminNotice = document.getElementById("nequiAdminNotice");
+const refreshNequiAdminBtn = document.getElementById("refreshNequiAdminBtn");
+const closeNequiAdminBtn = document.getElementById("closeNequiAdminBtn");
+
+let pendingNequiOrdersState = [];
+
+function renderPendingNequiOrders(orders = null) {
+    if (Array.isArray(orders)) {
+        pendingNequiOrdersState = isCamiloAdmin() ? orders : [];
+    } else if (!isCamiloAdmin()) {
+        pendingNequiOrdersState = [];
+    }
+
+    if (openNequiAdminBtn) {
+        const showBtn = isCamiloAdmin();
+        openNequiAdminBtn.style.display = showBtn ? "inline-block" : "none";
+        openNequiAdminBtn.textContent = `Pagos Nequi (${pendingNequiOrdersState.length})`;
+    }
+
+    if (!nequiAdminList) return;
+    nequiAdminList.innerHTML = "";
+
+    if (!isCamiloAdmin()) {
+        nequiAdminList.innerHTML =
+            '<div style="color:#f87171;font-size:13px;padding:8px;">Solo la cuenta "camilo" puede validar pagos Nequi.</div>';
+        return;
+    }
+
+    if (pendingNequiOrdersState.length === 0) {
+        nequiAdminList.innerHTML =
+            '<div style="color:#94a3b8;font-size:13px;padding:8px;">No hay pagos Nequi pendientes por revisar.</div>';
+        return;
+    }
+
+    for (const order of pendingNequiOrdersState) {
+        const card = document.createElement("div");
+        card.className = "admin-order-card";
+        card.innerHTML = `
+            <div class="admin-order-top">
+                <span>Jugador: <strong style="color:#38bdf8;">${order.username}</strong></span>
+                <span style="color:#facc15;">$${Number(order.cop || 0).toLocaleString("es-CO")} COP → ${order.gems} 💎</span>
+            </div>
+            <div>Comprobante: <strong>${order.receiptCode}</strong> • Ref: <span>${order.orderId}</span></div>
+            <div style="color:#94a3b8;font-size:11px;">${order.createdAt ? new Date(order.createdAt).toLocaleString("es-CO") : ""}</div>
+            <div class="admin-order-actions">
+                <button type="button" class="reject-btn" data-action="reject">Rechazar</button>
+                <button type="button" class="approve-btn" data-action="approve">Aprobar (+${order.gems} 💎)</button>
+            </div>
+        `;
+
+        card.querySelector('[data-action="approve"]').addEventListener("click", () => {
+            if (socket && socket.readyState === WebSocket.OPEN) {
+                socket.send(
+                    JSON.stringify({
+                        type: "moderate_nequi_order",
+                        orderKey: order.orderKey,
+                        decision: "approve"
+                    })
+                );
+            }
+        });
+
+        card.querySelector('[data-action="reject"]').addEventListener("click", () => {
+            if (socket && socket.readyState === WebSocket.OPEN) {
+                socket.send(
+                    JSON.stringify({
+                        type: "moderate_nequi_order",
+                        orderKey: order.orderKey,
+                        decision: "reject"
+                    })
+                );
+            }
+        });
+
+        nequiAdminList.appendChild(card);
+    }
+}
+
+if (openNequiAdminBtn) {
+    openNequiAdminBtn.addEventListener("click", () => {
+        if (!isCamiloAdmin()) return;
+        if (socket && socket.readyState === WebSocket.OPEN) {
+            socket.send(JSON.stringify({ type: "get_pending_nequi_orders" }));
+        }
+        renderPendingNequiOrders();
+        if (nequiAdminModal) nequiAdminModal.classList.add("open");
+    });
+}
+
+if (refreshNequiAdminBtn) {
+    refreshNequiAdminBtn.addEventListener("click", () => {
+        if (socket && socket.readyState === WebSocket.OPEN) {
+            socket.send(JSON.stringify({ type: "get_pending_nequi_orders" }));
+        }
+    });
+}
+
+if (closeNequiAdminBtn) {
+    closeNequiAdminBtn.addEventListener("click", () => {
+        if (nequiAdminModal) nequiAdminModal.classList.remove("open");
+    });
+}
+
 let currentRoom = "sala-1";
 let currentGuideId = null;
 let netStatus = "Conectando...";
@@ -1247,6 +1353,7 @@ function syncAdminAndEditorUi() {
         }
     }
     renderMyMapsList();
+    renderPendingNequiOrders();
 }
 
 function refreshApprovedMapSelector() {
@@ -1754,7 +1861,8 @@ function anyModalOpen() {
     const titlesOpen = titlesModal && titlesModal.classList.contains("open");
     const rankOpen = rankingModal && rankingModal.classList.contains("open");
     const shopOpen = shopModal && shopModal.classList.contains("open");
-    return Boolean(authOpen || profOpen || inspOpen || titlesOpen || rankOpen || shopOpen);
+    const nequiAdminOpen = nequiAdminModal && nequiAdminModal.classList.contains("open");
+    return Boolean(authOpen || profOpen || inspOpen || titlesOpen || rankOpen || shopOpen || nequiAdminOpen);
 }
 
 function isShopItemEquipped(item) {
@@ -2552,6 +2660,7 @@ function resetToCleanGuest(notifyServer = false, systemMsg = null) {
         localStorage.removeItem(STORAGE_KEY);
     } catch (_) { }
 
+    renderPendingNequiOrders([]);
     updateHudSummary();
     renderRoster();
     syncAdminAndEditorUi();
@@ -3468,9 +3577,23 @@ try {
             if (msg.account) {
                 applyAccountToProfile(msg.account);
             }
+            if (msg.pending && msg.message) {
+                appendSystemMessage(`⏳ ${msg.message}`);
+            }
             if (shopModal && shopModal.classList.contains("open")) {
                 renderShopModal(msg.message || "¡Operación completada!");
             }
+            return;
+        }
+
+        if (msg.type === "nequi_orders_updated") {
+            if (msg.systemMessage) {
+                appendSystemMessage(msg.systemMessage);
+            }
+            if (msg.message && nequiAdminNotice) {
+                nequiAdminNotice.textContent = msg.message;
+            }
+            renderPendingNequiOrders(msg.pendingNequiOrders || []);
             return;
         }
 
@@ -3480,6 +3603,7 @@ try {
                 return;
             }
             applyAccountToProfile(msg.account);
+            renderPendingNequiOrders(msg.pendingNequiOrders || []);
             if (authError) authError.textContent = "";
             if (authModal) authModal.classList.remove("open");
             appendSystemMessage(

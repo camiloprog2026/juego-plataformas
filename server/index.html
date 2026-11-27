@@ -106,6 +106,26 @@
                     background: #6b21a8;
                 }
 
+            button.approve-btn {
+                background: #059669;
+                padding: 5px 10px;
+                font-size: 12px;
+            }
+
+                button.approve-btn:hover {
+                    background: #047857;
+                }
+
+            button.reject-btn {
+                background: #be123c;
+                padding: 5px 10px;
+                font-size: 12px;
+            }
+
+                button.reject-btn:hover {
+                    background: #9f1239;
+                }
+
         a.nequi-link-btn {
             display: inline-flex;
             align-items: center;
@@ -658,6 +678,32 @@
                 flex: 1;
             }
 
+        .admin-order-card {
+            background: #0f172a;
+            border: 1px solid #4c1d95;
+            border-radius: 8px;
+            padding: 10px 12px;
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            font-size: 12px;
+        }
+
+        .admin-order-top {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-weight: 700;
+            color: #f8fafc;
+        }
+
+        .admin-order-actions {
+            display: flex;
+            justify-content: flex-end;
+            gap: 8px;
+            margin-top: 4px;
+        }
+
         @media (max-width: 1060px) {
             .main-stage {
                 grid-template-columns: 1fr;
@@ -689,6 +735,7 @@
                 <button id="openShopBtn" type="button" class="secondary">Tienda</button>
                 <button id="openRankingBtn" type="button" class="secondary">Ranking</button>
                 <button id="openTitlesBtn" type="button" class="secondary">Títulos</button>
+                <button id="openNequiAdminBtn" type="button" class="nequi-btn" style="display: none;">Pagos Nequi (0)</button>
                 <button id="openAccountBtn" type="button" class="secondary">Cuenta</button>
                 <button id="logoutTopBtn" type="button" class="danger" style="display: none;">Salir</button>
                 <button id="openProfileBtn" type="button">Ver Perfil</button>
@@ -821,7 +868,7 @@
 
             <div id="nequiPanel" class="nequi-box" style="display: none;">
                 <div class="nequi-header">
-                    <span>Recarga de Gemas (💎) por Nequi / Wompi</span>
+                    <span>Recarga de Gemas (💎) por Nequi Negocios</span>
                     <span id="nequiPackagePriceLabel" style="color: #facc15;">$2.000 COP → 10 💎</span>
                 </div>
 
@@ -853,9 +900,9 @@
                 <div class="nequi-confirm-row">
                     <input id="nequiReceiptInput"
                            type="text"
-                           maxlength="64"
-                           placeholder="ID de transacción Wompi (ej. 123456-1732720000-12345)..." />
-                    <button id="confirmNequiPaymentBtn" type="button" class="nequi-btn">Verificar y acreditar 💎</button>
+                           maxlength="48"
+                           placeholder="Código / referencia del comprobante Nequi..." />
+                    <button id="confirmNequiPaymentBtn" type="button" class="nequi-btn">Solicitar validación 💎</button>
                 </div>
             </div>
 
@@ -864,6 +911,20 @@
 
             <div class="modal-actions">
                 <button id="closeShopBtn" type="button" class="secondary">Cerrar</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="nequiAdminModal" class="modal-backdrop">
+        <div class="modal-card" style="max-width: 470px;">
+            <h2>Validar Pagos Nequi Negocios</h2>
+            <div id="nequiAdminNotice" style="font-size: 12px; color: #93c5fd;">
+                Verifica el pago en tu app Nequi Negocios antes de aprobar las gemas.
+            </div>
+            <div id="nequiAdminList" class="shop-list"></div>
+            <div class="modal-actions">
+                <button id="refreshNequiAdminBtn" type="button" class="secondary">Actualizar</button>
+                <button id="closeNequiAdminBtn" type="button" class="secondary">Cerrar</button>
             </div>
         </div>
     </div>
