@@ -8,8 +8,12 @@ if (SUPABASE_URL && SUPABASE_KEY) {
     supabase = createClient(SUPABASE_URL, SUPABASE_KEY, {
         auth: { persistSession: false }
     });
+    console.log("[DB] Cliente de Supabase inicializado con SUPABASE_URL:", SUPABASE_URL);
 } else {
-    console.warn("[DB] Sin SUPABASE_URL o SUPABASE_SERVICE_ROLE_KEY: corriendo solo en memoria.");
+    console.warn("[DB] Sin SUPABASE_URL o SUPABASE_SERVICE_ROLE_KEY: corriendo solo en memoria.", {
+        hasUrl: Boolean(SUPABASE_URL),
+        hasKey: Boolean(SUPABASE_KEY)
+    });
 }
 
 function logDbError(context, error) {
@@ -69,27 +73,49 @@ async function loadInitialState() {
         }
     }
 
+    console.log("[DB] Estado inicial cargado:", {
+        accounts: Object.keys(accountsDb).length,
+        nequiOrders: Object.keys(nequiOrdersDb).length,
+        approvedMaps: approvedMapsDb.length,
+        pendingMaps: pendingMapsDb.size
+    });
+
     return { accountsDb, nequiOrdersDb, approvedMapsDb, pendingMapsDb };
 }
 
 async function saveAccount(username, accountObj) {
-    if (!supabase || !username || !accountObj) return;
-    const { error } = await supabase
+    if (!supabase || !username || !accountObj) {
+        console.warn("[DB saveAccount] Omitido:", {
+            hasSupabase: Boolean(supabase),
+            username,
+            hasAccountObj: Boolean(accountObj)
+        });
+        return;
+    }
+
+    const updatedAt = new Date().toISOString();
+    const { data, error } = await supabase
         .from("accounts")
         .upsert(
             {
                 username,
                 data: accountObj,
-                updated_at: new Date().toISOString()
+                updated_at: updatedAt
             },
             { onConflict: "username" }
-        );
-    logDbError(`saveAccount(${username})`, error);
+        )
+        .select("username, updated_at");
+
+    if (error) {
+        console.error(`[DB saveAccount(${username}) ERROR]`, error);
+    } else {
+        console.log(`[DB saveAccount(${username}) OK]`, data);
+    }
 }
 
 async function saveNequiOrder(orderKey, orderObj) {
     if (!supabase || !orderKey || !orderObj) return;
-    const { error } = await supabase
+    const { data, error } = await supabase
         .from("nequi_orders")
         .upsert(
             {
@@ -97,8 +123,14 @@ async function saveNequiOrder(orderKey, orderObj) {
                 data: orderObj
             },
             { onConflict: "order_key" }
-        );
-    logDbError(`saveNequiOrder(${orderKey})`, error);
+        )
+        .select("order_key");
+
+    if (error) {
+        console.error(`[DB saveNequiOrder(${orderKey}) ERROR]`, error);
+    } else {
+        console.log(`[DB saveNequiOrder(${orderKey}) OK]`, data);
+    }
 }
 
 async function syncApprovedMaps(approvedMapsArr) {
@@ -111,16 +143,22 @@ async function syncApprovedMaps(approvedMapsArr) {
     }));
 
     if (rows.length > 0) {
-        const { error } = await supabase
+        const { data, error } = await supabase
             .from("approved_maps")
-            .upsert(rows, { onConflict: "id" });
-        logDbError("syncApprovedMaps upsert", error);
+            .upsert(rows, { onConflict: "id" })
+            .select("id");
+
+        if (error) {
+            console.error("[DB syncApprovedMaps ERROR]", error);
+        } else {
+            console.log("[DB syncApprovedMaps OK]", data.length);
+        }
     }
 }
 
 async function upsertPendingMap(mapObj) {
     if (!supabase || !mapObj || !mapObj.id) return;
-    const { error } = await supabase
+    const { data, error } = await supabase
         .from("pending_maps")
         .upsert(
             {
@@ -128,17 +166,29 @@ async function upsertPendingMap(mapObj) {
                 data: mapObj
             },
             { onConflict: "id" }
-        );
-    logDbError(`upsertPendingMap(${mapObj.id})`, error);
+        )
+        .select("id");
+
+    if (error) {
+        console.error(`[DB upsertPendingMap(${mapObj.id}) ERROR]`, error);
+    } else {
+        console.log(`[DB upsertPendingMap(${mapObj.id}) OK]`, data);
+    }
 }
 
 async function deletePendingMap(mapId) {
     if (!supabase || !mapId) return;
-    const { error } = await supabase
+    const { data, error } = await supabase
         .from("pending_maps")
         .delete()
-        .eq("id", String(mapId));
-    logDbError(`deletePendingMap(${mapId})`, error);
+        .eq("id", String(mapId))
+        .select("id");
+
+    if (error) {
+        console.error(`[DB deletePendingMap(${mapId}) ERROR]`, error);
+    } else {
+        console.log(`[DB deletePendingMap(${mapId}) OK]`, data);
+    }
 }
 
 module.exports = {
