@@ -156,7 +156,7 @@ const MAP_MATERIALS = {
         category: "solid",
         defaultW: 80,
         defaultH: 20,
-        wallStick: false,
+        wallStick: true,
         wallSlideMaxSpeed: 68,
         wallGravityMult: 0.25,
         wallJumpHMult: 1.0,
@@ -982,7 +982,7 @@ function ensureEditorBarUi() {
     const statusSpan = document.createElement("span");
     statusSpan.id = "mapStudioStatus";
     statusSpan.style.cssText = "color:#94a3b8;font-size:11px;";
-    statusSpan.textContent = "Madera: corre y cae suave. Chocolate 🍫: escala controlado (←/→ + ↑/W/Espacio).";
+    statusSpan.textContent = "Chocolate 🍫: pegado al mantener dirección; salto corto al saltar. Madera: corre/cae suave.";
 
     topRow.appendChild(leftGroup);
     topRow.appendChild(statusSpan);
@@ -1416,7 +1416,7 @@ function setEditorMode(enabled) {
     updateStudioStatus(
         editorActive
             ? "Editor activo: arrastra para crear bloques/zonas o clic para ubicar Inicio/Pan/Casita."
-            : "Madera: corre y cae suave. Chocolate 🍫: escala controlado (←/→ + ↑/W/Espacio)."
+            : "Chocolate 🍫: pegado al mantener dirección; salto corto al saltar. Madera: corre/cae suave."
     );
 }
 
@@ -3958,15 +3958,24 @@ function stepRunner(runner, controls, dt) {
     }
 
     const wallInfo = MAP_MATERIALS[runner.wallMaterial] || MAP_MATERIALS.wood;
+    const activeWallSide = runner.touchingWall !== 0 ? runner.touchingWall : (runner.lastWallSide || 0);
+    const holdingIntoWall =
+        !runner.onGround &&
+        runner.touchingWall !== 0 &&
+        controls.dir === runner.touchingWall;
+
+    const isChocolateCling =
+        wallInfo.id === "chocolate" &&
+        holdingIntoWall;
+
     const isWallSliding =
         !runner.onGround &&
         runner.touchingWall !== 0 &&
         wallInfo.wallStick &&
-        runner.vy > 0;
+        (runner.vy > 0 || holdingIntoWall);
 
     runner.isClimbing = isWallSliding;
 
-    const activeWallSide = runner.touchingWall !== 0 ? runner.touchingWall : (runner.lastWallSide || 0);
     const pushingAwayFromWall =
         (activeWallSide === 1 && controls.dir === -1) ||
         (activeWallSide === -1 && controls.dir === 1);
@@ -4007,11 +4016,12 @@ function stepRunner(runner, controls, dt) {
             }
         );
     } else if (runner.jumpBufferTimer > 0 && canChocolateClimbJump) {
+        // Impulso corto y controlado en chocolate para no dispararse todo arriba de golpe
         const climbDir = controls.dir !== 0 ? controls.dir : activeWallSide;
-        runner.vy = -runner.jumpForce * 0.78;
-        runner.vx = climbDir * runner.speed * 0.85;
+        runner.vy = -runner.jumpForce * 0.36;
+        runner.vx = climbDir * runner.speed * 0.65;
         runner.facing = climbDir;
-        runner.wallJumpLock = 0.06;
+        runner.wallJumpLock = 0.05;
         runner.wallJumpCooldown = 0.16;
         runner.touchingWall = 0;
         runner.standingPlatform = null;
@@ -4020,15 +4030,15 @@ function stepRunner(runner, controls, dt) {
         spawnParticles(
             activeWallSide === 1 ? runner.x + runner.width : runner.x,
             runner.y + runner.height / 2,
-            8,
+            6,
             {
                 color: "#78350f",
-                minSpeed: 40,
-                maxSpeed: 120,
-                life: 0.25,
+                minSpeed: 35,
+                maxSpeed: 95,
+                life: 0.22,
                 gravity: 240,
                 baseAngle: -Math.PI / 2,
-                spreadAngle: Math.PI * 0.6
+                spreadAngle: Math.PI * 0.5
             }
         );
     } else if (runner.jumpBufferTimer > 0 && canStandardWallJump) {
@@ -4048,17 +4058,22 @@ function stepRunner(runner, controls, dt) {
         runner.jumpBufferTimer = 0;
     }
 
-    const effectiveGravity =
-        !runner.onGround && runner.touchingWall !== 0
-            ? runner.gravity * (wallInfo.wallGravityMult || 0.25)
-            : runner.gravity;
+    if (isChocolateCling) {
+        // Se queda pegado en el chocolate mientras sostiene la tecla hacia el muro
+        runner.vy = 0;
+    } else {
+        const effectiveGravity =
+            !runner.onGround && runner.touchingWall !== 0
+                ? runner.gravity * (wallInfo.wallGravityMult || 0.25)
+                : runner.gravity;
 
-    runner.vy += effectiveGravity * dt;
+        runner.vy += effectiveGravity * dt;
 
-    if (!runner.onGround && runner.touchingWall !== 0 && runner.vy > 0) {
-        const maxSlide = wallInfo.wallSlideMaxSpeed || 68;
-        if (runner.vy > maxSlide) {
-            runner.vy = maxSlide;
+        if (!runner.onGround && runner.touchingWall !== 0 && runner.vy > 0) {
+            const maxSlide = wallInfo.wallSlideMaxSpeed || 68;
+            if (runner.vy > maxSlide) {
+                runner.vy = maxSlide;
+            }
         }
     }
 
