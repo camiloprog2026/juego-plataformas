@@ -27,16 +27,20 @@ async function loadInitialState() {
     const nequiOrdersDb = {};
     let approvedMapsDb = [];
     const pendingMapsDb = new Map();
+    let clansDb = [];
+    let clanChatDb = [];
 
     if (!supabase) {
-        return { accountsDb, nequiOrdersDb, approvedMapsDb, pendingMapsDb };
+        return { accountsDb, nequiOrdersDb, approvedMapsDb, pendingMapsDb, clansDb, clanChatDb };
     }
 
-    const [accRes, ordersRes, approvedRes, pendingRes] = await Promise.all([
+    const [accRes, ordersRes, approvedRes, pendingRes, clansRes, clanChatRes] = await Promise.all([
         supabase.from("accounts").select("username, data"),
         supabase.from("nequi_orders").select("order_key, data"),
         supabase.from("approved_maps").select("id, data, sort_order").order("sort_order", { ascending: true }),
-        supabase.from("pending_maps").select("id, data")
+        supabase.from("pending_maps").select("id, data"),
+        supabase.from("clans").select("id, data, updated_at").order("updated_at", { ascending: false }),
+        supabase.from("clan_chat").select("id, data, created_at").order("created_at", { ascending: true }).limit(60)
     ]);
 
     logDbError("load accounts", accRes.error);
@@ -73,14 +77,31 @@ async function loadInitialState() {
         }
     }
 
+    logDbError("load clans", clansRes.error);
+    if (Array.isArray(clansRes.data)) {
+        clansDb = clansRes.data
+            .map((row) => row && row.data)
+            .filter((c) => c && typeof c === "object");
+    }
+
+    logDbError("load clan_chat", clanChatRes.error);
+    if (Array.isArray(clanChatRes.data)) {
+        clanChatDb = clanChatRes.data
+            .map((row) => row && row.data)
+            .filter((m) => m && typeof m === "object")
+            .slice(-60);
+    }
+
     console.log("[DB] Estado inicial cargado:", {
         accounts: Object.keys(accountsDb).length,
         nequiOrders: Object.keys(nequiOrdersDb).length,
         approvedMaps: approvedMapsDb.length,
-        pendingMaps: pendingMapsDb.size
+        pendingMaps: pendingMapsDb.size,
+        clans: clansDb.length,
+        clanChat: clanChatDb.length
     });
 
-    return { accountsDb, nequiOrdersDb, approvedMapsDb, pendingMapsDb };
+    return { accountsDb, nequiOrdersDb, approvedMapsDb, pendingMapsDb, clansDb, clanChatDb };
 }
 
 async function saveAccount(username, accountObj) {
@@ -191,11 +212,52 @@ async function deletePendingMap(mapId) {
     }
 }
 
+async function syncClans(clansArr) {
+    if (!supabase || !Array.isArray(clansArr)) return;
+    const nowIso = new Date().toISOString();
+    const rows = clansArr
+        .filter((c) => c && c.id)
+        .map((c) => ({
+            id: String(c.id),
+            data: c,
+            updated_at: nowIso
+        }));
+
+    if (rows.length > 0) {
+        const { error } = await supabase
+            .from("clans")
+            .upsert(rows, { onConflict: "id" });
+        if (error) {
+            console.error("[DB syncClans ERROR]", error);
+        }
+    }
+}
+
+async function appendClanChatMessage(msgObj) {
+    if (!supabase || !msgObj || !msgObj.id) return;
+    const { error } = await supabase
+        .from("clan_chat")
+        .upsert(
+            {
+                id: String(msgObj.id),
+                clan_id: msgObj.clanId ? String(msgObj.clanId) : null,
+                data: msgObj,
+                created_at: new Date(msgObj.at || Date.now()).toISOString()
+            },
+            { onConflict: "id" }
+        );
+    if (error) {
+        console.error("[DB appendClanChatMessage ERROR]", error);
+    }
+}
+
 module.exports = {
     loadInitialState,
     saveAccount,
     saveNequiOrder,
     syncApprovedMaps,
     upsertPendingMap,
-    deletePendingMap
+    deletePendingMap,
+    syncClans,
+    appendClanChatMessage
 };

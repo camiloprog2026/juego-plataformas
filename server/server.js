@@ -12,6 +12,7 @@ const NEQUI_ORDERS_FILE = path.join(__dirname, "nequi_orders.json");
 const APPROVED_MAPS_FILE = path.join(__dirname, "approved_maps.json");
 const PENDING_MAPS_FILE = path.join(__dirname, "pending_maps.json");
 const ADMIN_USERNAME = "camilo";
+const CLAN_CREATE_COST_BREADS = 5;
 
 const GEM_PACKAGES = {
     pkg_10: { id: "pkg_10", gems: 10, cop: 2000 },
@@ -60,6 +61,27 @@ let accountsDb = {};
 let nequiOrdersDb = {};
 let approvedMapsDb = [];
 let pendingMapsDb = new Map();
+let clansDb = [];
+let clanChatDb = [];
+
+function normalizeClanTag(rawTag) {
+    return String(rawTag || "")
+        .toUpperCase()
+        .replace(/[^A-Z0-9]/g, "")
+        .slice(0, 5);
+}
+
+function findClanByMember(username) {
+    if (!username) return null;
+    const lower = String(username).toLowerCase();
+    return (
+        clansDb.find(
+            (c) =>
+                Array.isArray(c.members) &&
+                c.members.some((m) => String(m.username || "").toLowerCase() === lower)
+        ) || null
+    );
+}
 
 function persistAccount(username) {
     if (!username || !accountsDb[username]) return;
@@ -83,6 +105,10 @@ function removePendingMap(mapId) {
 
 function persistApprovedMaps() {
     db.syncApprovedMaps(approvedMapsDb);
+}
+
+function persistClans() {
+    db.syncClans(clansDb);
 }
 
 function getPendingNequiOrders() {
@@ -125,6 +151,7 @@ function verifyPassword(password, storedHash) {
 }
 
 function getPublicAccountData(acc) {
+    const memberClan = findClanByMember(acc.username);
     return {
         username: acc.username,
         color: acc.color || "#b46535",
@@ -135,21 +162,28 @@ function getPublicAccountData(acc) {
         rounds: Number(acc.rounds) || 0,
         breads: Number(acc.breads) || 0,
         gems: Number(acc.gems) || 0,
-        bestTime: typeof acc.bestTime === "number" ? acc.bestTime : null
+        bestTime: typeof acc.bestTime === "number" ? acc.bestTime : null,
+        clanId: memberClan ? memberClan.id : null,
+        clanTag: memberClan ? normalizeClanTag(memberClan.tag) : ""
     };
 }
 
 function getLeaderboardData() {
-    const list = Object.values(accountsDb).map((acc) => ({
-        username: acc.username,
-        color: acc.color || "#b46535",
-        hat: acc.hat || "none",
-        equippedAccessory: acc.equippedAccessory || "none",
-        firsts: Number(acc.firsts) || 0,
-        rounds: Number(acc.rounds) || 0,
-        bestTime: typeof acc.bestTime === "number" ? acc.bestTime : null,
-        isGuest: false
-    }));
+    const list = Object.values(accountsDb).map((acc) => {
+        const memberClan = findClanByMember(acc.username);
+        return {
+            username: acc.username,
+            color: acc.color || "#b46535",
+            hat: acc.hat || "none",
+            equippedAccessory: acc.equippedAccessory || "none",
+            firsts: Number(acc.firsts) || 0,
+            rounds: Number(acc.rounds) || 0,
+            bestTime: typeof acc.bestTime === "number" ? acc.bestTime : null,
+            clanId: memberClan ? memberClan.id : null,
+            clanTag: memberClan ? normalizeClanTag(memberClan.tag) : "",
+            isGuest: false
+        };
+    });
 
     list.sort((a, b) => {
         if (b.firsts !== a.firsts) return b.firsts - a.firsts;
@@ -300,6 +334,7 @@ function notifyAdmins(payload) {
 
 function serializeClientState(client) {
     const acc = client.accountUsername ? accountsDb[client.accountUsername] : null;
+    const memberClan = client.accountUsername ? findClanByMember(client.accountUsername) : null;
     return {
         id: client.id,
         name: client.state.name,
@@ -307,6 +342,8 @@ function serializeClientState(client) {
         hat: client.state.hat,
         equippedAccessory: acc ? (acc.equippedAccessory || "none") : (client.state.equippedAccessory || "none"),
         equippedTitle: client.state.equippedTitle || "auto",
+        clanId: memberClan ? memberClan.id : null,
+        clanTag: memberClan ? normalizeClanTag(memberClan.tag) : "",
         facing: client.state.facing,
         x: client.state.x,
         y: client.state.y,
@@ -319,6 +356,17 @@ function serializeClientState(client) {
         bestTime: acc ? acc.bestTime ?? null : null,
         hasAccount: Boolean(client.accountUsername)
     };
+}
+
+function syncAllClientsClanState() {
+    for (const c of clients.values()) {
+        if (c.ws.readyState === WebSocket.OPEN) {
+            broadcastToRoom(c.room, {
+                type: "player_state",
+                player: serializeClientState(c)
+            });
+        }
+    }
 }
 
 function joinClientToRoom(client, targetRoomName) {
@@ -372,6 +420,7 @@ function joinClientToRoom(client, targetRoomName) {
                 planks: nextRoom.planks,
                 players: playersInRoom,
                 approvedCustomMaps: approvedMapsDb,
+                clans: clansDb,
                 leaderboard: getLeaderboardData()
             })
         );
@@ -548,6 +597,7 @@ wss.on("connection", (ws) => {
                     approvedCustomMaps: approvedMapsDb,
                     pendingCustomMaps: isAdmin ? Array.from(pendingMapsDb.values()) : [],
                     pendingNequiOrders: isAdmin ? getPendingNequiOrders() : [],
+                    clans: clansDb,
                     leaderboard: getLeaderboardData()
                 })
             );
@@ -570,6 +620,136 @@ wss.on("connection", (ws) => {
                 type: "player_state",
                 player: serializeClientState(client)
             });
+            return;
+        }
+
+        if (msg.type === "clan_create") {
+            if (!client.accountUsername || !accountsDb[client.accountUsername]) return;
+            if (findClanByMember(client.accountUsername)) return;
+
+            const acc = accountsDb[client.accountUsername];
+            const cleanName = String(msg.clan?.name || "").trim().slice(0, 24);
+            const cleanTag = normalizeClanTag(msg.clan?.tag);
+            const cleanMotto = String(msg.clan?.motto || "").trim().slice(0, 64) || "Siempre adelante.";
+
+            if (cleanName.length < 3 || cleanTag.length < 2) return;
+            if (clansDb.some((c) => normalizeClanTag(c.tag) === cleanTag)) return;
+            if ((Number(acc.breads) || 0) < CLAN_CREATE_COST_BREADS) return;
+
+            acc.breads = (Number(acc.breads) || 0) - CLAN_CREATE_COST_BREADS;
+            persistAccount(client.accountUsername);
+
+            const created = {
+                id: String(msg.clan?.id || `clan_${Date.now()}`),
+                name: cleanName,
+                tag: cleanTag,
+                leader: client.accountUsername,
+                motto: cleanMotto,
+                color: acc.color || "#38bdf8",
+                members: [{ username: client.accountUsername, role: "leader" }]
+            };
+
+            clansDb.unshift(created);
+            persistClans();
+
+            ws.send(
+                JSON.stringify({
+                    type: "shop_result",
+                    ok: true,
+                    message: `Fundaste el clan "${created.name}" [${created.tag}].`,
+                    account: getPublicAccountData(acc),
+                    clans: clansDb,
+                    leaderboard: getLeaderboardData()
+                })
+            );
+
+            broadcastAll({
+                clans: clansDb,
+                leaderboard: getLeaderboardData()
+            });
+            syncAllClientsClanState();
+            return;
+        }
+
+        if (msg.type === "clan_join") {
+            if (!client.accountUsername || findClanByMember(client.accountUsername)) return;
+            const target = clansDb.find((c) => c.id === msg.clanId);
+            if (!target) return;
+
+            target.members = Array.isArray(target.members) ? target.members : [];
+            if (!target.members.some((m) => m.username === client.accountUsername)) {
+                target.members.push({ username: client.accountUsername, role: "member" });
+                persistClans();
+            }
+
+            broadcastAll({
+                clans: clansDb,
+                leaderboard: getLeaderboardData()
+            });
+            syncAllClientsClanState();
+            return;
+        }
+
+        if (msg.type === "clan_leave") {
+            if (!client.accountUsername) return;
+            const target = findClanByMember(client.accountUsername);
+            if (!target) return;
+
+            const idx = clansDb.findIndex((c) => c.id === target.id);
+            const remaining = (target.members || []).filter((m) => m.username !== client.accountUsername);
+            if (target.leader === client.accountUsername && remaining.length === 0) {
+                if (idx >= 0) clansDb.splice(idx, 1);
+            } else {
+                if (target.leader === client.accountUsername) {
+                    const nextLeader = remaining.find((m) => m.role === "officer") || remaining[0];
+                    if (nextLeader) {
+                        nextLeader.role = "leader";
+                        target.leader = nextLeader.username;
+                    }
+                }
+                target.members = remaining;
+            }
+
+            persistClans();
+            broadcastAll({
+                clans: clansDb,
+                leaderboard: getLeaderboardData()
+            });
+            syncAllClientsClanState();
+            return;
+        }
+
+        if (msg.type === "clan_chat") {
+            if (!client.accountUsername) return;
+            const myClan = findClanByMember(client.accountUsername);
+            if (!myClan) return;
+            const text = String(msg.text || "").trim().slice(0, 180);
+            if (!text) return;
+
+            const chatEntry = {
+                id: `cmsg_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+                clanId: myClan.id,
+                sender: client.accountUsername,
+                tag: normalizeClanTag(myClan.tag),
+                text,
+                at: Date.now()
+            };
+
+            clanChatDb.push(chatEntry);
+            if (clanChatDb.length > 60) clanChatDb.shift();
+            db.appendClanChatMessage(chatEntry);
+
+            const memberSet = new Set((myClan.members || []).map((m) => m.username));
+            for (const c of clients.values()) {
+                if (c.ws.readyState === WebSocket.OPEN && c.accountUsername && memberSet.has(c.accountUsername)) {
+                    c.ws.send(
+                        JSON.stringify({
+                            type: "clan_chat_message",
+                            message: chatEntry
+                        })
+                    );
+                }
+            }
             return;
         }
 
@@ -1155,6 +1335,8 @@ async function startServer() {
     nequiOrdersDb = initial.nequiOrdersDb;
     approvedMapsDb = initial.approvedMapsDb;
     pendingMapsDb = initial.pendingMapsDb;
+    clansDb = Array.isArray(initial.clansDb) ? initial.clansDb : [];
+    clanChatDb = Array.isArray(initial.clanChatDb) ? initial.clanChatDb : [];
 
     if (Object.keys(accountsDb).length === 0) {
         const localAccounts = loadJsonFile(ACCOUNTS_FILE, {});
@@ -1190,6 +1372,10 @@ async function startServer() {
                 }
             }
         }
+    }
+
+    if (clansDb.length > 0) {
+        await db.syncClans(clansDb);
     }
 
     server.listen(PORT, () => {
