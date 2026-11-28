@@ -605,10 +605,6 @@ function saveClansCache() {
     } catch (_) { }
 }
 
-function getMemberKey() {
-    return loggedInAccount || profile.username || "Invitado";
-}
-
 function findClanById(clanId) {
     if (!clanId) return null;
     return clansRegistry.find((c) => c.id === clanId) || null;
@@ -663,6 +659,66 @@ function syncPlayerClanFromRegistry() {
     }
 }
 
+function getFirstsMapByUsername() {
+    const firstsByUser = new Map();
+
+    for (const acc of globalLeaderboard) {
+        if (acc && acc.username) {
+            const k = String(acc.username).toLowerCase();
+            firstsByUser.set(k, Math.max(firstsByUser.get(k) || 0, Number(acc.firsts) || 0));
+        }
+    }
+
+    for (const remote of remotePlayers.values()) {
+        if (remote && remote.name) {
+            const k = String(remote.name).toLowerCase();
+            firstsByUser.set(k, Math.max(firstsByUser.get(k) || 0, Number(remote.firsts) || 0));
+        }
+    }
+
+    if (profile.username) {
+        const myK = String(profile.username).toLowerCase();
+        firstsByUser.set(myK, Math.max(firstsByUser.get(myK) || 0, Number(profile.firsts) || 0));
+    }
+    if (loggedInAccount) {
+        const accK = String(loggedInAccount).toLowerCase();
+        firstsByUser.set(accK, Math.max(firstsByUser.get(accK) || 0, Number(profile.firsts) || 0));
+    }
+
+    return firstsByUser;
+}
+
+function buildClansRanking() {
+    const firstsByUser = getFirstsMapByUsername();
+
+    const ranked = clansRegistry.map((clan) => {
+        const members = Array.isArray(clan.members) ? clan.members : [];
+        let totalFirsts = 0;
+        const memberBreakdown = members.map((m) => {
+            const uName = m.username || "Jugador";
+            const fCount = firstsByUser.get(String(uName).toLowerCase()) || 0;
+            totalFirsts += fCount;
+            return { username: uName, role: m.role || "member", firsts: fCount };
+        });
+
+        return {
+            ...clan,
+            tag: normalizeClanTag(clan.tag),
+            memberCount: members.length,
+            totalFirsts,
+            memberBreakdown
+        };
+    });
+
+    ranked.sort((a, b) => {
+        if (b.totalFirsts !== a.totalFirsts) return b.totalFirsts - a.totalFirsts;
+        if (b.memberCount !== a.memberCount) return b.memberCount - a.memberCount;
+        return String(a.name || "").localeCompare(String(b.name || ""));
+    });
+
+    return ranked;
+}
+
 function appendClanChatMessage(senderName, tag, text) {
     const cleanText = String(text || "").trim();
     if (!cleanText) return;
@@ -691,7 +747,7 @@ function sendClanChatMessage(rawText) {
 
     const myClan = getMyClan();
     if (!myClan) {
-        appendSystemMessage("No perteneces a ningún clan todavía. Abre la pestaña Clanes para crear o unirte a uno.");
+        appendSystemMessage("No perteneces a ningún clan todavía. Abre Clanes arriba para crear o unirte a uno.");
         return;
     }
 
@@ -1363,12 +1419,6 @@ function ensureEditorBarUi() {
     myMapsBtn.className = "studio-btn";
     myMapsBtn.textContent = "📂 Mis Mapas";
 
-    const clansBtn = document.createElement("button");
-    clansBtn.type = "button";
-    clansBtn.id = "openClansBtn";
-    clansBtn.className = "studio-btn";
-    clansBtn.textContent = "🛡️ Clanes";
-
     const reviewBtn = document.createElement("button");
     reviewBtn.type = "button";
     reviewBtn.id = "openReviewMapsBtn";
@@ -1388,7 +1438,6 @@ function ensureEditorBarUi() {
 
     leftGroup.appendChild(toggleEditorBtn);
     leftGroup.appendChild(myMapsBtn);
-    leftGroup.appendChild(clansBtn);
     leftGroup.appendChild(reviewBtn);
     leftGroup.appendChild(mapSelector);
     leftGroup.appendChild(playSelectedMapBtn);
@@ -1550,10 +1599,6 @@ function ensureEditorBarUi() {
         renderMyMapsList();
     });
 
-    clansBtn.addEventListener("click", () => {
-        openClanModal();
-    });
-
     reviewBtn.addEventListener("click", () => {
         if (!isCamiloAdmin()) {
             updateStudioStatus("Solo la cuenta 'camilo' puede aprobar o rechazar mapas.");
@@ -1679,7 +1724,33 @@ function ensureEditorBarUi() {
     syncAdminAndEditorUi();
 }
 
-// --- Modal y UI del Sistema de Clanes ---
+// --- Botón "Clanes" en la barra superior (junto a Ranking / Salir) + Modal y Ranking de Clanes ---
+function ensureTopClansButton() {
+    if (document.getElementById("openClansBtn")) return;
+
+    const clanBtn = document.createElement("button");
+    clanBtn.type = "button";
+    clanBtn.id = "openClansBtn";
+    clanBtn.textContent = "Clanes";
+
+    if (openRankingBtn && openRankingBtn.parentNode) {
+        if (logoutTopBtn && logoutTopBtn.parentNode === openRankingBtn.parentNode) {
+            openRankingBtn.parentNode.insertBefore(clanBtn, logoutTopBtn);
+        } else {
+            openRankingBtn.insertAdjacentElement("afterend", clanBtn);
+        }
+    } else {
+        const rightGroup = document.querySelector("#mapStudioBar .studio-controls-group");
+        if (rightGroup) {
+            rightGroup.appendChild(clanBtn);
+        }
+    }
+
+    clanBtn.addEventListener("click", () => {
+        openClanModal();
+    });
+}
+
 function ensureClanModalUi() {
     if (!document.getElementById("clanSystemStyle")) {
         const style = document.createElement("style");
@@ -1699,8 +1770,8 @@ function ensureClanModalUi() {
             display: flex;
           }
           .clan-modal-card {
-            width: min(640px, 96vw);
-            max-height: 86vh;
+            width: min(680px, 96vw);
+            max-height: 88vh;
             overflow-y: auto;
             background: #0f172a;
             border: 1px solid #334155;
@@ -1744,17 +1815,30 @@ function ensureClanModalUi() {
             grid-template-columns: 1fr 110px;
             gap: 8px;
           }
-          .clan-member-row, .clan-dir-row {
+          .clan-member-row, .clan-dir-row, .clan-rank-row {
             display: flex;
             align-items: center;
             justify-content: space-between;
             gap: 8px;
             flex-wrap: wrap;
-            padding: 7px 10px;
+            padding: 8px 10px;
             border-radius: 7px;
             background: #0f172a;
             border: 1px solid #263248;
             font-size: 12px;
+          }
+          .clan-rank-row.top-1 {
+            border-color: #eab308;
+            background: rgba(234, 179, 8, 0.08);
+          }
+          .clan-firsts-pill {
+            padding: 3px 9px;
+            border-radius: 999px;
+            font-weight: 800;
+            font-size: 12px;
+            background: rgba(250, 204, 21, 0.16);
+            color: #fde047;
+            border: 1px solid rgba(250, 204, 21, 0.45);
           }
           .clan-chat-feed {
             max-height: 150px;
@@ -1789,12 +1873,13 @@ function ensureClanModalUi() {
       <div class="clan-modal-card">
         <div class="clan-modal-header">
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-            <strong style="font-size:15px;">🛡️ Sistema de Clanes</strong>
+            <strong style="font-size:15px;">🛡️ Clanes y Ranking de Clanes</strong>
             <span id="clanModalStatusBadge" class="clan-badge">Sin clan</span>
           </div>
           <button type="button" id="closeClanModalBtn" class="studio-btn">Cerrar</button>
         </div>
         <div id="clanFeedbackText" class="clan-feedback"></div>
+        <div id="clanRankingSection" class="clan-box"></div>
         <div id="clanMySection" class="clan-box"></div>
         <div id="clanCreateOrJoinSection" class="clan-box"></div>
         <div class="clan-box">
@@ -1864,12 +1949,69 @@ function renderClanChatBox() {
     feed.scrollTop = feed.scrollHeight;
 }
 
+function renderClanRankingSection(rankSection, myClan) {
+    if (!rankSection) return;
+    rankSection.innerHTML = "";
+
+    const titleEl = document.createElement("div");
+    titleEl.style.cssText = "display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;";
+    titleEl.innerHTML = `
+      <strong style="font-size:13px;color:#fde047;">🏆 Ranking de Clanes (por suma de Firsts de sus miembros)</strong>
+      <span style="font-size:11px;color:#94a3b8;">Ordenado de mayor a menor Firsts</span>
+    `;
+    rankSection.appendChild(titleEl);
+
+    const ranked = buildClansRanking();
+    if (!ranked.length) {
+        const empty = document.createElement("div");
+        empty.style.cssText = "font-size:12px;color:#94a3b8;";
+        empty.textContent = "Aún no hay clanes en el ranking.";
+        rankSection.appendChild(empty);
+        return;
+    }
+
+    ranked.forEach((c, idx) => {
+        const pos = idx + 1;
+        const isMyClan = Boolean(myClan && myClan.id === c.id);
+        const row = document.createElement("div");
+        row.className = `clan-rank-row${pos === 1 ? " top-1" : ""}`;
+        if (isMyClan) {
+            row.style.boxShadow = "inset 0 0 0 1px rgba(56, 189, 248, 0.55)";
+        }
+
+        const medal = pos === 1 ? "🥇 #1" : pos === 2 ? "🥈 #2" : pos === 3 ? "🥉 #3" : `#${pos}`;
+        const membersSummary = (c.memberBreakdown || [])
+            .map((m) => `${m.username} (${m.firsts} F)`)
+            .join(", ");
+
+        const left = document.createElement("div");
+        left.innerHTML = `
+          <strong style="color:#f8fafc;">${medal}</strong>
+          <span class="clan-badge">[${c.tag}]</span>
+          <strong>${c.name}</strong>
+          ${isMyClan ? '<span style="color:#38bdf8;font-size:11px;font-weight:700;">(Tu clan)</span>' : ""}
+          <div style="font-size:11px;color:#94a3b8;margin-top:2px;">
+            ${c.memberCount} miembro(s) • Líder: <strong>${c.leader}</strong>${membersSummary ? ` • ${membersSummary}` : ""}
+          </div>
+        `;
+
+        const pill = document.createElement("span");
+        pill.className = "clan-firsts-pill";
+        pill.textContent = `${Number(c.totalFirsts || 0).toLocaleString("es-CO")} Firsts`;
+
+        row.appendChild(left);
+        row.appendChild(pill);
+        rankSection.appendChild(row);
+    });
+}
+
 function renderClanModal() {
     ensureClanModalUi();
     const modal = document.getElementById("clanModal");
     if (!modal) return;
 
     const badge = document.getElementById("clanModalStatusBadge");
+    const rankSection = document.getElementById("clanRankingSection");
     const mySection = document.getElementById("clanMySection");
     const dirSection = document.getElementById("clanCreateOrJoinSection");
     if (!mySection || !dirSection) return;
@@ -1881,13 +2023,15 @@ function renderClanModal() {
         badge.textContent = myClan ? `[${myClan.tag}] ${myClan.name}` : "Sin clan";
     }
 
+    renderClanRankingSection(rankSection, myClan);
+
     mySection.innerHTML = "";
     dirSection.innerHTML = "";
 
     if (!loggedInAccount) {
         mySection.innerHTML = `
           <div style="font-size:13px;color:#cbd5e1;">
-            Estás jugando como <strong>Invitado</strong>. Inicia sesión con tu cuenta para crear un clan, unirte a uno y guardar tu etiqueta <strong>[TAG]</strong>.
+            Estás jugando como <strong>Invitado</strong>. Inicia sesión con tu cuenta para crear un clan, unirte a uno y sumar Firsts a tu clan.
           </div>
         `;
     } else if (myClan) {
@@ -4432,6 +4576,7 @@ function loadCustomMapData(customMap, customMessage = null) {
 loadClansCache();
 loadCustomMapsCache();
 ensureEditorBarUi();
+ensureTopClansButton();
 ensureClanModalUi();
 updateHudSummary();
 renderRoster();
@@ -4499,6 +4644,9 @@ try {
             globalLeaderboard = msg.leaderboard;
             if (rankingModal && rankingModal.classList.contains("open")) {
                 renderRankingModal();
+            }
+            if (document.getElementById("clanModal")?.classList.contains("open")) {
+                renderClanModal();
             }
         }
 
@@ -4727,6 +4875,9 @@ try {
                 `¡FIRST de ${msg.winnerName} (${msg.winTime}s)! Siguiente: ${nextName}`
             );
             renderRoster();
+            if (document.getElementById("clanModal")?.classList.contains("open")) {
+                renderClanModal();
+            }
         }
     };
 } catch (_) {
@@ -5369,37 +5520,41 @@ function drawHazardZone(hZone) {
     ctx.restore();
 }
 
-function drawBreadShape(x, y, w, h) {
-    if (!ctx) return;
+function drawBreadShapeOnContext(targetCtx, x, y, w, h) {
+    if (!targetCtx) return;
     const cx = x + w / 2;
     const cy = y + h / 2;
 
-    ctx.save();
-    ctx.fillStyle = "#d97706";
-    ctx.beginPath();
-    ctx.ellipse(cx, cy, w / 2, h / 2, 0, 0, Math.PI * 2);
-    ctx.fill();
+    targetCtx.save();
+    targetCtx.fillStyle = "#d97706";
+    targetCtx.beginPath();
+    targetCtx.ellipse(cx, cy, w / 2, h / 2, 0, 0, Math.PI * 2);
+    targetCtx.fill();
 
-    ctx.fillStyle = "#fbbf24";
-    ctx.beginPath();
-    ctx.ellipse(cx, cy - 1.5, w * 0.42, h * 0.34, 0, 0, Math.PI * 2);
-    ctx.fill();
+    targetCtx.fillStyle = "#fbbf24";
+    targetCtx.beginPath();
+    targetCtx.ellipse(cx, cy - 1.5, w * 0.42, h * 0.34, 0, 0, Math.PI * 2);
+    targetCtx.fill();
 
-    ctx.strokeStyle = "#92400e";
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.moveTo(cx - w * 0.2, cy - h * 0.25);
-    ctx.lineTo(cx - w * 0.08, cy + h * 0.25);
-    ctx.moveTo(cx + w * 0.05, cy - h * 0.25);
-    ctx.lineTo(cx + w * 0.17, cy + h * 0.25);
-    ctx.stroke();
+    targetCtx.strokeStyle = "#92400e";
+    targetCtx.lineWidth = 1.6;
+    targetCtx.beginPath();
+    targetCtx.moveTo(cx - w * 0.2, cy - h * 0.25);
+    targetCtx.lineTo(cx - w * 0.08, cy + h * 0.25);
+    targetCtx.moveTo(cx + w * 0.05, cy - h * 0.25);
+    targetCtx.lineTo(cx + w * 0.17, cy + h * 0.25);
+    targetCtx.stroke();
 
-    ctx.strokeStyle = "#451a03";
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.ellipse(cx, cy, w / 2, h / 2, 0, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.restore();
+    targetCtx.strokeStyle = "#451a03";
+    targetCtx.lineWidth = 1.4;
+    targetCtx.beginPath();
+    targetCtx.ellipse(cx, cy, w / 2, h / 2, 0, 0, Math.PI * 2);
+    targetCtx.stroke();
+    targetCtx.restore();
+}
+
+function drawBreadShape(x, y, w, h) {
+    drawBreadShapeOnContext(ctx, x, y, w, h);
 }
 
 function drawDogHouseGoal(box, active) {
@@ -5452,83 +5607,98 @@ function drawDogHouseGoal(box, active) {
     ctx.restore();
 }
 
-function drawHat(runner, headCenterX, headCenterY, dir) {
-    if (!ctx) return;
-    if (runner.hat === "crown") {
-        ctx.fillStyle = "#facc15";
-        ctx.fillRect(headCenterX - 8, headCenterY - 14, 16, 5);
-        ctx.fillRect(headCenterX - 8, headCenterY - 18, 3, 4);
-        ctx.fillRect(headCenterX - 1.5, headCenterY - 19, 3, 5);
-        ctx.fillRect(headCenterX + 5, headCenterY - 18, 3, 4);
-    } else if (runner.hat === "cap") {
-        ctx.fillStyle = "#f8fafc";
-        ctx.beginPath();
-        ctx.arc(headCenterX, headCenterY - 6, 7.5, Math.PI, 0);
-        ctx.fill();
-        ctx.fillStyle = "#e2e8f0";
+function drawHatOnContext(targetCtx, hat, headCenterX, headCenterY, dir) {
+    if (!targetCtx) return;
+    if (hat === "crown") {
+        targetCtx.fillStyle = "#facc15";
+        targetCtx.fillRect(headCenterX - 8, headCenterY - 14, 16, 5);
+        targetCtx.fillRect(headCenterX - 8, headCenterY - 18, 3, 4);
+        targetCtx.fillRect(headCenterX - 1.5, headCenterY - 19, 3, 5);
+        targetCtx.fillRect(headCenterX + 5, headCenterY - 18, 3, 4);
+    } else if (hat === "cap") {
+        targetCtx.fillStyle = "#f8fafc";
+        targetCtx.beginPath();
+        targetCtx.arc(headCenterX, headCenterY - 6, 7.5, Math.PI, 0);
+        targetCtx.fill();
+        targetCtx.fillStyle = "#e2e8f0";
         const visorX = dir === 1 ? headCenterX + 1 : headCenterX - 13;
-        ctx.fillRect(visorX, headCenterY - 7, 12, 3);
-    } else if (runner.hat === "antenna") {
-        ctx.strokeStyle = "#94a3b8";
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.moveTo(headCenterX, headCenterY - 8);
-        ctx.lineTo(headCenterX, headCenterY - 17);
-        ctx.stroke();
-        ctx.fillStyle = "#38bdf8";
-        ctx.beginPath();
-        ctx.arc(headCenterX, headCenterY - 18, 3.2, 0, Math.PI * 2);
-        ctx.fill();
-    } else if (runner.hat === "visor") {
-        ctx.fillStyle = "#00f5d4";
+        targetCtx.fillRect(visorX, headCenterY - 7, 12, 3);
+    } else if (hat === "antenna") {
+        targetCtx.strokeStyle = "#94a3b8";
+        targetCtx.lineWidth = 2;
+        targetCtx.beginPath();
+        targetCtx.moveTo(headCenterX, headCenterY - 8);
+        targetCtx.lineTo(headCenterX, headCenterY - 17);
+        targetCtx.stroke();
+        targetCtx.fillStyle = "#38bdf8";
+        targetCtx.beginPath();
+        targetCtx.arc(headCenterX, headCenterY - 18, 3.2, 0, Math.PI * 2);
+        targetCtx.fill();
+    } else if (hat === "visor") {
+        targetCtx.fillStyle = "#00f5d4";
         const vx = dir === 1 ? headCenterX - 2 : headCenterX - 10;
-        ctx.fillRect(vx, headCenterY - 3, 12, 4.5);
-    } else if (runner.hat === "halo") {
-        ctx.strokeStyle = "#fde68a";
-        ctx.lineWidth = 2.2;
-        ctx.beginPath();
-        ctx.ellipse(headCenterX, headCenterY - 14, 10, 2.8, 0, 0, Math.PI * 2);
-        ctx.stroke();
+        targetCtx.fillRect(vx, headCenterY - 3, 12, 4.5);
+    } else if (hat === "halo") {
+        targetCtx.strokeStyle = "#fde68a";
+        targetCtx.lineWidth = 2.2;
+        targetCtx.beginPath();
+        targetCtx.ellipse(headCenterX, headCenterY - 14, 10, 2.8, 0, 0, Math.PI * 2);
+        targetCtx.stroke();
+    }
+}
+
+function drawHat(runner, headCenterX, headCenterY, dir) {
+    drawHatOnContext(ctx, runner.hat, headCenterX, headCenterY, dir);
+}
+
+function drawAccessoryOnContext(targetCtx, runner, offsetY = 0) {
+    if (!targetCtx) return;
+    const baseY = runner.y + offsetY;
+    if (runner.equippedAccessory === "aura_gold") {
+        targetCtx.strokeStyle = "#fbbf24";
+        targetCtx.lineWidth = 2.2;
+        targetCtx.strokeRect(runner.x - 5, baseY - 5, runner.width + 10, runner.height + 10);
+    } else if (runner.equippedAccessory === "aura_frost") {
+        targetCtx.strokeStyle = "#38bdf8";
+        targetCtx.lineWidth = 2.2;
+        targetCtx.strokeRect(runner.x - 5, baseY - 5, runner.width + 10, runner.height + 10);
     }
 }
 
 function drawAccessory(runner, offsetY = 0) {
-    if (!ctx) return;
-    const baseY = runner.y + offsetY;
-    if (runner.equippedAccessory === "aura_gold") {
-        ctx.strokeStyle = "#fbbf24";
-        ctx.lineWidth = 2.2;
-        ctx.strokeRect(runner.x - 5, baseY - 5, runner.width + 10, runner.height + 10);
-    } else if (runner.equippedAccessory === "aura_frost") {
-        ctx.strokeStyle = "#38bdf8";
-        ctx.lineWidth = 2.2;
-        ctx.strokeRect(runner.x - 5, baseY - 5, runner.width + 10, runner.height + 10);
-    }
+    drawAccessoryOnContext(ctx, runner, offsetY);
+}
+
+function drawDogPawOnContext(targetCtx, hipX, hipY, angleRad, legLen, thickness, furColor, pawColor) {
+    if (!targetCtx) return;
+    targetCtx.save();
+    targetCtx.translate(hipX, hipY);
+    targetCtx.rotate(angleRad);
+
+    targetCtx.fillStyle = furColor;
+    targetCtx.beginPath();
+    targetCtx.roundRect(-thickness / 2, -1, thickness, legLen * 0.68, thickness / 2);
+    targetCtx.fill();
+
+    targetCtx.fillStyle = pawColor;
+    targetCtx.beginPath();
+    targetCtx.roundRect(-thickness / 2 - 0.5, legLen * 0.55, thickness + 1, legLen * 0.45, thickness / 2);
+    targetCtx.fill();
+
+    targetCtx.restore();
 }
 
 function drawDogPaw(hipX, hipY, angleRad, legLen, thickness, furColor, pawColor) {
-    if (!ctx) return;
-    ctx.save();
-    ctx.translate(hipX, hipY);
-    ctx.rotate(angleRad);
-
-    ctx.fillStyle = furColor;
-    ctx.beginPath();
-    ctx.roundRect(-thickness / 2, -1, thickness, legLen * 0.68, thickness / 2);
-    ctx.fill();
-
-    ctx.fillStyle = pawColor;
-    ctx.beginPath();
-    ctx.roundRect(-thickness / 2 - 0.5, legLen * 0.55, thickness + 1, legLen * 0.45, thickness / 2);
-    ctx.fill();
-
-    ctx.restore();
+    drawDogPawOnContext(ctx, hipX, hipY, angleRad, legLen, thickness, furColor, pawColor);
 }
 
-function drawDogRunner(runner) {
-    if (!ctx || !canvas) return;
-    const runnerIsGuide =
-        currentMode.id === "guia" && runner.id && runner.id === currentGuideId;
+function renderDogSpriteOnContext(targetCtx, runner, options = {}) {
+    if (!targetCtx) return;
+    const {
+        showLabels = true,
+        showGuideOutline = true,
+        isGuide = false
+    } = options;
 
     const furColor = runner.isClimbing ? "#f4a261" : runner.color;
     const dir = runner.facing === 1 ? 1 : -1;
@@ -5593,114 +5763,116 @@ function drawDogRunner(runner) {
     const headX = dir === 1 ? runner.x + runner.width - 7 : runner.x + 7;
     const headY = runner.y + 8.5 + headBobY;
 
-    drawAccessory(runner, bodyBobY);
+    drawAccessoryOnContext(targetCtx, runner, bodyBobY);
 
-    if (runnerIsGuide) {
-        ctx.strokeStyle = "#38bdf8";
-        ctx.lineWidth = 2;
-        ctx.strokeRect(runner.x - 4, runner.y - 4 + bodyBobY, runner.width + 8, runner.height + 8);
+    if (showGuideOutline && isGuide) {
+        targetCtx.strokeStyle = "#38bdf8";
+        targetCtx.lineWidth = 2;
+        targetCtx.strokeRect(runner.x - 4, runner.y - 4 + bodyBobY, runner.width + 8, runner.height + 8);
     }
 
-    ctx.save();
+    targetCtx.save();
 
-    drawDogPaw(backHipX + dir * 1.5, hipY, backFarAngle, 6.5, 4.2, furColor, "#e2e8f0");
-    drawDogPaw(frontHipX + dir * 1.5, hipY, frontFarAngle, 6.5, 4.2, furColor, "#e2e8f0");
+    drawDogPawOnContext(targetCtx, backHipX + dir * 1.5, hipY, backFarAngle, 6.5, 4.2, furColor, "#e2e8f0");
+    drawDogPawOnContext(targetCtx, frontHipX + dir * 1.5, hipY, frontFarAngle, 6.5, 4.2, furColor, "#e2e8f0");
 
     const tailStartX = dir === 1 ? bodyLeft + 1 : bodyLeft + bodyW - 1;
     const tailStartY = bodyTop + 3;
-    ctx.strokeStyle = furColor;
-    ctx.lineWidth = 3.5;
-    ctx.lineCap = "round";
-    ctx.beginPath();
-    ctx.moveTo(tailStartX, tailStartY);
-    ctx.quadraticCurveTo(
+    targetCtx.strokeStyle = furColor;
+    targetCtx.lineWidth = 3.5;
+    targetCtx.lineCap = "round";
+    targetCtx.beginPath();
+    targetCtx.moveTo(tailStartX, tailStartY);
+    targetCtx.quadraticCurveTo(
         tailStartX - dir * 5,
         tailStartY - 5 + tailWag * 4,
         tailStartX - dir * 7.5,
         tailStartY - 10 + tailWag * 7
     );
-    ctx.stroke();
+    targetCtx.stroke();
 
-    ctx.fillStyle = furColor;
-    ctx.beginPath();
-    ctx.roundRect(bodyLeft, bodyTop, bodyW, bodyH, 5);
-    ctx.fill();
+    targetCtx.fillStyle = furColor;
+    targetCtx.beginPath();
+    targetCtx.roundRect(bodyLeft, bodyTop, bodyW, bodyH, 5);
+    targetCtx.fill();
 
-    drawDogPaw(backHipX - dir * 1, hipY, backNearAngle, 7, 4.6, furColor, "#f8fafc");
-    drawDogPaw(frontHipX - dir * 1, hipY, frontNearAngle, 7, 4.6, furColor, "#f8fafc");
+    drawDogPawOnContext(targetCtx, backHipX - dir * 1, hipY, backNearAngle, 7, 4.6, furColor, "#f8fafc");
+    drawDogPawOnContext(targetCtx, frontHipX - dir * 1, hipY, frontNearAngle, 7, 4.6, furColor, "#f8fafc");
 
     const collarX = dir === 1 ? bodyLeft + bodyW - 4 : bodyLeft + 4;
-    ctx.strokeStyle = "#ef4444";
-    ctx.lineWidth = 2.6;
-    ctx.beginPath();
-    ctx.moveTo(collarX, bodyTop + 1);
-    ctx.lineTo(collarX, bodyTop + bodyH - 1);
-    ctx.stroke();
+    targetCtx.strokeStyle = "#ef4444";
+    targetCtx.lineWidth = 2.6;
+    targetCtx.beginPath();
+    targetCtx.moveTo(collarX, bodyTop + 1);
+    targetCtx.lineTo(collarX, bodyTop + bodyH - 1);
+    targetCtx.stroke();
 
-    ctx.fillStyle = furColor;
-    ctx.beginPath();
-    ctx.arc(headX, headY, 7.5, 0, Math.PI * 2);
-    ctx.fill();
+    targetCtx.fillStyle = furColor;
+    targetCtx.beginPath();
+    targetCtx.arc(headX, headY, 7.5, 0, Math.PI * 2);
+    targetCtx.fill();
 
     const snoutX = headX + dir * 6.5;
     const snoutY = headY + 2;
-    ctx.fillStyle = "#fef3c7";
-    ctx.beginPath();
-    ctx.ellipse(snoutX, snoutY, 4.8, 3.4, 0, 0, Math.PI * 2);
-    ctx.fill();
+    targetCtx.fillStyle = "#fef3c7";
+    targetCtx.beginPath();
+    targetCtx.ellipse(snoutX, snoutY, 4.8, 3.4, 0, 0, Math.PI * 2);
+    targetCtx.fill();
 
-    ctx.fillStyle = "#1e293b";
-    ctx.beginPath();
-    ctx.ellipse(headX + dir * 10.5, snoutY - 0.8, 2.1, 1.6, 0, 0, Math.PI * 2);
-    ctx.fill();
+    targetCtx.fillStyle = "#1e293b";
+    targetCtx.beginPath();
+    targetCtx.ellipse(headX + dir * 10.5, snoutY - 0.8, 2.1, 1.6, 0, 0, Math.PI * 2);
+    targetCtx.fill();
 
     if (speedFactor > 0.1 || runner.hasGem) {
-        ctx.fillStyle = "#fb7185";
-        ctx.beginPath();
-        ctx.roundRect(headX + dir * 7.5, snoutY + 2.2, 3.2, 3.6, 1.5);
-        ctx.fill();
+        targetCtx.fillStyle = "#fb7185";
+        targetCtx.beginPath();
+        targetCtx.roundRect(headX + dir * 7.5, snoutY + 2.2, 3.2, 3.6, 1.5);
+        targetCtx.fill();
     }
 
     const eyeX = headX + dir * 2.2;
     const eyeY = headY - 1.5;
-    ctx.fillStyle = "#0f172a";
-    ctx.beginPath();
-    ctx.arc(eyeX, eyeY, 2.3, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = "#ffffff";
-    ctx.beginPath();
-    ctx.arc(eyeX + dir * 0.7, eyeY - 0.7, 0.85, 0, Math.PI * 2);
-    ctx.fill();
+    targetCtx.fillStyle = "#0f172a";
+    targetCtx.beginPath();
+    targetCtx.arc(eyeX, eyeY, 2.3, 0, Math.PI * 2);
+    targetCtx.fill();
+    targetCtx.fillStyle = "#ffffff";
+    targetCtx.beginPath();
+    targetCtx.arc(eyeX + dir * 0.7, eyeY - 0.7, 0.85, 0, Math.PI * 2);
+    targetCtx.fill();
 
     const earAnchorX = headX - dir * 3.5;
     const earAnchorY = headY - 3;
-    ctx.save();
-    ctx.translate(earAnchorX, earAnchorY);
-    ctx.rotate(earFlop);
-    ctx.fillStyle = furColor;
-    ctx.beginPath();
-    ctx.ellipse(-dir * 2, 3.5, 3.2, 5.5, -dir * 0.25, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
+    targetCtx.save();
+    targetCtx.translate(earAnchorX, earAnchorY);
+    targetCtx.rotate(earFlop);
+    targetCtx.fillStyle = furColor;
+    targetCtx.beginPath();
+    targetCtx.ellipse(-dir * 2, 3.5, 3.2, 5.5, -dir * 0.25, 0, Math.PI * 2);
+    targetCtx.fill();
+    targetCtx.restore();
 
-    ctx.restore();
+    targetCtx.restore();
 
-    drawHat(runner, headX, headY, dir);
+    drawHatOnContext(targetCtx, runner.hat, headX, headY, dir);
+
+    if (!showLabels) return;
 
     const hasStaminaBar = !currentMode.infiniteStamina && runner.stamina < runner.maxStamina;
     const topLabelOffset = hasStaminaBar ? 54 : 40;
 
     if (runner.hasGem) {
-        drawBreadShape(runner.x + 4, runner.y - topLabelOffset - 12 + headBobY * 0.5, 20, 12);
+        drawBreadShapeOnContext(targetCtx, runner.x + 4, runner.y - topLabelOffset - 12 + headBobY * 0.5, 20, 12);
     }
 
     if (hasStaminaBar) {
         const barW = 32;
         const ratio = runner.stamina / runner.maxStamina;
-        ctx.fillStyle = "#0f172a";
-        ctx.fillRect(runner.x - 2, runner.y - 42, barW, 5);
-        ctx.fillStyle = ratio > 0.3 ? "#06d6a0" : "#ef476f";
-        ctx.fillRect(runner.x - 2, runner.y - 42, barW * ratio, 5);
+        targetCtx.fillStyle = "#0f172a";
+        targetCtx.fillRect(runner.x - 2, runner.y - 42, barW, 5);
+        targetCtx.fillStyle = ratio > 0.3 ? "#06d6a0" : "#ef4444";
+        targetCtx.fillRect(runner.x - 2, runner.y - 42, barW * ratio, 5);
     }
 
     const cx = runner.x + runner.width / 2;
@@ -5708,40 +5880,50 @@ function drawDogRunner(runner) {
     const titleY = runner.y - (hasStaminaBar ? 45 : 26);
     const nameY = titleY - 14;
 
-    ctx.textAlign = "center";
+    targetCtx.textAlign = "center";
 
-    ctx.fillStyle = runnerIsGuide ? "#7dd3fc" : "#f8fafc";
-    ctx.font = "bold 12px sans-serif";
+    targetCtx.fillStyle = isGuide ? "#7dd3fc" : "#f8fafc";
+    targetCtx.font = "bold 12px sans-serif";
     const clanTagPrefix = runner.clanTag ? `[${runner.clanTag}] ` : "";
-    const displayName = runnerIsGuide ? `🛡️ ${clanTagPrefix}${runner.name}` : `${clanTagPrefix}${runner.name}`;
-    ctx.fillText(displayName, cx, nameY);
+    const displayName = isGuide ? `🛡️ ${clanTagPrefix}${runner.name}` : `${clanTagPrefix}${runner.name}`;
+    targetCtx.fillText(displayName, cx, nameY);
 
-    ctx.font = "600 11px sans-serif";
-    ctx.fillStyle = isMythicTitle(equippedLabel) ? "#fde68a" : "#cbd5e1";
-    ctx.fillText(`«${equippedLabel}»`, cx, titleY);
+    targetCtx.font = "600 11px sans-serif";
+    targetCtx.fillStyle = isMythicTitle(equippedLabel) ? "#fde68a" : "#cbd5e1";
+    targetCtx.fillText(`«${equippedLabel}»`, cx, titleY);
 
-    ctx.textAlign = "left";
+    targetCtx.textAlign = "left";
 
-    if (runner.bubbleTimer > 0 && runner.bubbleText) {
-        ctx.font = "bold 12px sans-serif";
-        const textWidth = ctx.measureText(runner.bubbleText).width;
+    if (runner.bubbleTimer > 0 && runner.bubbleText && canvas) {
+        targetCtx.font = "bold 12px sans-serif";
+        const textWidth = targetCtx.measureText(runner.bubbleText).width;
         const boxW = Math.min(200, textWidth + 16);
         const boxH = 22;
         const boxX = Math.max(6, Math.min(canvas.width - boxW - 6, cx - boxW / 2));
         const boxY = nameY - 34;
 
-        ctx.fillStyle = "rgba(15, 23, 42, 0.92)";
-        ctx.fillRect(boxX, boxY, boxW, boxH);
+        targetCtx.fillStyle = "rgba(15, 23, 42, 0.92)";
+        targetCtx.fillRect(boxX, boxY, boxW, boxH);
 
-        ctx.strokeStyle = "#4cc9f0";
-        ctx.lineWidth = 1.5;
-        ctx.strokeRect(boxX, boxY, boxW, boxH);
+        targetCtx.strokeStyle = "#4cc9f0";
+        targetCtx.lineWidth = 1.5;
+        targetCtx.strokeRect(boxX, boxY, boxW, boxH);
 
-        ctx.fillStyle = "#f8fafc";
-        ctx.textAlign = "center";
-        ctx.fillText(runner.bubbleText, boxX + boxW / 2, boxY + 15);
-        ctx.textAlign = "left";
+        targetCtx.fillStyle = "#f8fafc";
+        targetCtx.textAlign = "center";
+        targetCtx.fillText(runner.bubbleText, boxX + boxW / 2, boxY + 15);
+        targetCtx.textAlign = "left";
     }
+}
+
+function drawDogRunner(runner) {
+    const runnerIsGuide =
+        currentMode.id === "guia" && runner.id && runner.id === currentGuideId;
+    renderDogSpriteOnContext(ctx, runner, {
+        showLabels: true,
+        showGuideOutline: true,
+        isGuide: runnerIsGuide
+    });
 }
 
 function drawEditorPreviewOverlay() {
@@ -6061,63 +6243,44 @@ function ensureCommandsTabUi() {
             font-size: 11px;
             font-weight: 600;
             border-radius: 6px;
-            border: 1px solid #475569;
-            background: #0f172a;
-            color: #e2e8f0;
+            border: 1px solid #0284c7;
+            background: #0369a1;
+            color: #f8fafc;
             cursor: pointer;
           }
           .cmd-run-btn:hover {
             background: #0284c7;
-            border-color: #38bdf8;
-            color: #ffffff;
           }
           .cmd-desc {
             font-size: 12px;
             color: #cbd5e1;
-          }
-          #openCommandsTabBtn.chat-cmd-btn {
-            padding: 6px 10px;
-            border-radius: 7px;
-            border: 1px solid #334155;
-            background: #1e293b;
-            color: #f8fafc;
-            font-size: 12px;
-            font-weight: 600;
-            cursor: pointer;
-            white-space: nowrap;
-            flex-shrink: 0;
-          }
-          #openCommandsTabBtn.chat-cmd-btn:hover {
-            background: #283548;
-            border-color: #38bdf8;
+            line-height: 1.4;
           }
         `;
         document.head.appendChild(style);
     }
 
-    const tabBtn = document.createElement("button");
-    tabBtn.type = "button";
-    tabBtn.id = "openCommandsTabBtn";
-    tabBtn.className = "chat-cmd-btn";
-    tabBtn.textContent = "Comandos";
-
     if (chatForm) {
-        if (getComputedStyle(chatForm).display !== "flex") {
-            chatForm.style.display = "flex";
-            chatForm.style.alignItems = "center";
-            chatForm.style.gap = "6px";
-        }
-        const submitBtn = chatForm.querySelector('button[type="submit"]');
-        if (submitBtn) {
-            submitBtn.insertAdjacentElement("afterend", tabBtn);
+        const sendBtn = chatForm.querySelector('button[type="submit"]');
+        const tabBtn = document.createElement("button");
+        tabBtn.type = "button";
+        tabBtn.id = "openCommandsTabBtn";
+        tabBtn.textContent = "Comandos";
+
+        if (sendBtn && sendBtn.parentNode) {
+            sendBtn.insertAdjacentElement("afterend", tabBtn);
         } else {
             chatForm.appendChild(tabBtn);
         }
+
+        tabBtn.addEventListener("click", () => {
+            const cmdModal = document.getElementById("commandsTabModal");
+            if (cmdModal) cmdModal.classList.add("open");
+        });
     }
 
-    let modal = document.getElementById("commandsTabModal");
-    if (!modal) {
-        modal = document.createElement("div");
+    if (!document.getElementById("commandsTabModal")) {
+        const modal = document.createElement("div");
         modal.id = "commandsTabModal";
         modal.className = "cmd-tab-modal";
 
@@ -6128,14 +6291,16 @@ function ensureCommandsTabUi() {
         header.className = "cmd-tab-header";
 
         const title = document.createElement("strong");
+        title.textContent = "Comandos disponibles (7)";
         title.style.fontSize = "15px";
-        title.textContent = "Pestaña de Comandos del Juego";
 
         const closeBtn = document.createElement("button");
         closeBtn.type = "button";
-        closeBtn.className = "studio-btn";
         closeBtn.textContent = "Cerrar";
-        closeBtn.addEventListener("click", () => modal.classList.remove("open"));
+        closeBtn.className = "studio-btn";
+        closeBtn.addEventListener("click", () => {
+            modal.classList.remove("open");
+        });
 
         header.appendChild(title);
         header.appendChild(closeBtn);
@@ -6148,19 +6313,24 @@ function ensureCommandsTabUi() {
             const top = document.createElement("div");
             top.className = "cmd-item-top";
 
-            const syntax = document.createElement("code");
+            const syntax = document.createElement("span");
             syntax.className = "cmd-syntax";
             syntax.textContent = item.usage;
 
             const runBtn = document.createElement("button");
             runBtn.type = "button";
             runBtn.className = "cmd-run-btn";
-            runBtn.textContent = "Usar en chat";
+            runBtn.textContent = "Probar";
             runBtn.addEventListener("click", () => {
-                if (chatInput) {
-                    chatInput.value = item.cmd === "/ver" ? "/ver " : `${item.cmd} `;
-                    chatInput.focus();
+                if (item.cmd === "/ver" || item.cmd === "/sala") {
+                    if (chatInput) {
+                        chatInput.value = `${item.cmd} `;
+                        chatInput.focus();
+                    }
+                    modal.classList.remove("open");
+                    return;
                 }
+                executeSlashCommand(item.cmd);
                 modal.classList.remove("open");
             });
 
@@ -6183,50 +6353,47 @@ function ensureCommandsTabUi() {
         document.body.appendChild(modal);
     }
 
-    tabBtn.addEventListener("click", () => {
-        modal.classList.add("open");
-    });
-}
-
-ensureCommandsTabUi();
-
-if (chatForm && chatInput) {
-    chatForm.addEventListener(
-        "submit",
-        (e) => {
-            const val = chatInput.value.trim();
-            if (val.startsWith("/") && !val.toLowerCase().startsWith("/c ")) {
-                e.preventDefault();
-                e.stopImmediatePropagation();
-                executeSlashCommand(val);
-                chatInput.value = "";
-                chatInput.blur();
-            }
-        },
-        true
-    );
-}
-
-const _baseDrawFn = draw;
-draw = function patchedDrawWithCommands() {
-    if (!ctx || !canvas) return;
-
-    fpsFrameCount += 1;
-    const nowPerf = performance.now();
-    if (!draw._lastFpsTs) draw._lastFpsTs = nowPerf;
-    const elapsedFps = nowPerf - draw._lastFpsTs;
-    if (elapsedFps >= 400) {
-        currentFpsValue = Math.round((fpsFrameCount * 1000) / elapsedFps);
-        fpsFrameCount = 0;
-        draw._lastFpsTs = nowPerf;
+    if (chatForm && chatInput && !chatForm.dataset.slashCommandBound) {
+        chatForm.dataset.slashCommandBound = "true";
+        chatForm.addEventListener(
+            "submit",
+            (e) => {
+                const raw = chatInput.value.trim();
+                if (raw.startsWith("/")) {
+                    e.preventDefault();
+                    e.stopImmediatePropagation();
+                    executeSlashCommand(raw);
+                    chatInput.value = "";
+                    chatInput.blur();
+                }
+            },
+            true
+        );
     }
+}
 
-    _baseDrawFn();
+function shouldRenderRemotePlayer(remote) {
+    if (!remote) return false;
+    if (commandState.hideOthers) return false;
+    return true;
+}
 
-    if (commandState.hideOthers || commandState.watchTarget) {
-        ctx.save();
-        ctx.fillStyle = "#141b26";
-        ctx.fillRect(0, 36, canvas.width, canvas.height - 36);
+function getRemotePlayerAlpha(remote) {
+    if (!commandState.watchTarget) return 1;
+    const rName = String(remote.name || "").toLowerCase();
+    return rName.includes(commandState.watchTarget) ? 1 : 0.24;
+}
+
+(function patchDrawForCommands() {
+    if (typeof draw !== "function" || draw._commandsPatched) return;
+    const originalDraw = draw;
+
+    draw = function patchedDraw() {
+        fpsFrameCount += 1;
+
+        if (!ctx || !canvas) {
+            return originalDraw();
+        }
 
         const activeSolids = editorActive && editorDraft ? editorDraft.solids : solids;
         const activeHazards = editorActive && editorDraft ? editorDraft.hazards : hazards;
@@ -6234,8 +6401,16 @@ draw = function patchedDrawWithCommands() {
         const activeGoal = editorActive && editorDraft ? editorDraft.goal : goal;
         const activeGem = editorActive && editorDraft ? editorDraft.gem : gem;
 
-        for (const block of activeSolids) drawMaterialBlock(block);
-        for (const plat of movingPlatforms) drawMaterialBlock(plat);
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        for (const block of activeSolids) {
+            drawMaterialBlock(block);
+        }
+
+        for (const plat of movingPlatforms) {
+            drawMaterialBlock(plat);
+        }
+
         for (const plank of guidePlanks) {
             ctx.globalAlpha = Math.max(0.25, plank.life / plank.maxLife);
             ctx.fillStyle = "#0284c7";
@@ -6244,10 +6419,21 @@ draw = function patchedDrawWithCommands() {
             ctx.fillRect(plank.x + 3, plank.y + 3, plank.width - 6, 4);
         }
         ctx.globalAlpha = 1;
-        for (const sp of activeSprings) drawSpringPad(sp);
-        for (const h of activeHazards) drawHazardZone(h);
+
+        for (const sp of activeSprings) {
+            drawSpringPad(sp);
+        }
+
+        for (const h of activeHazards) {
+            drawHazardZone(h);
+        }
+
         drawDogHouseGoal(activeGoal, Boolean(player.hasGem));
-        if (!player.hasGem) drawBreadShape(activeGem.x, activeGem.y, activeGem.width, activeGem.height);
+
+        if (!player.hasGem) {
+            drawBreadShape(activeGem.x, activeGem.y, activeGem.width, activeGem.height);
+        }
+
         for (const p of particles) {
             ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
             ctx.fillStyle = p.color;
@@ -6255,50 +6441,71 @@ draw = function patchedDrawWithCommands() {
         }
         ctx.globalAlpha = 1;
 
-        if (!commandState.hideOthers) {
-            for (const remote of remotePlayers.values()) {
-                const isWatched =
-                    commandState.watchTarget &&
-                    String(remote.name || "").toLowerCase().includes(commandState.watchTarget);
-                ctx.save();
-                ctx.globalAlpha = commandState.watchTarget ? (isWatched ? 1 : 0.28) : 1;
-                drawDogRunner(remote);
-                ctx.restore();
-            }
+        for (const remote of remotePlayers.values()) {
+            if (!shouldRenderRemotePlayer(remote)) continue;
+            const alpha = getRemotePlayerAlpha(remote);
+            ctx.save();
+            ctx.globalAlpha = alpha;
+            drawDogRunner(remote);
+            ctx.restore();
         }
 
         drawDogRunner(player);
         drawEditorPreviewOverlay();
-        ctx.restore();
-    }
 
-    if (commandState.showFps) {
-        ctx.save();
-        ctx.fillStyle = "rgba(15, 23, 42, 0.85)";
-        ctx.fillRect(canvas.width - 84, 8, 74, 22);
-        ctx.strokeStyle = "#38bdf8";
-        ctx.lineWidth = 1;
-        ctx.strokeRect(canvas.width - 84, 8, 74, 22);
-        ctx.fillStyle = "#38bdf8";
-        ctx.font = "bold 12px monospace";
-        ctx.textAlign = "right";
-        ctx.fillText(`FPS: ${currentFpsValue}`, canvas.width - 16, 23);
-        ctx.restore();
-    }
-};
+        const timeText =
+            currentMode.roundLimit !== null
+                ? `Restante: ${Math.max(0, currentMode.roundLimit - roundTime).toFixed(2)}s`
+                : `Tiempo: ${roundTime.toFixed(2)}s`;
 
-// --- Escena animada de inicio de sesión estilo Transformice ---
-(function initTransformiceLoginScene() {
+        ctx.fillStyle = "#a8dadc";
+        ctx.font = "13px sans-serif";
+        ctx.fillText(
+            `${netStatus} [${currentRoom} • ${currentMode.label}]  |  ${timeText}  |  Caídas: ${roundDeaths}  —  ${statusMessage}  (R: reiniciar)`,
+            14,
+            24
+        );
+
+        if (commandState.showFps) {
+            const fpsLabel = `FPS: ${currentFpsValue}`;
+            ctx.save();
+            ctx.font = "bold 12px monospace";
+            const boxW = ctx.measureText(fpsLabel).width + 16;
+            const boxX = canvas.width - boxW - 12;
+            const boxY = 10;
+
+            ctx.fillStyle = "rgba(15, 23, 42, 0.85)";
+            ctx.fillRect(boxX, boxY, boxW, 22);
+            ctx.strokeStyle = "#38bdf8";
+            ctx.lineWidth = 1;
+            ctx.strokeRect(boxX, boxY, boxW, 22);
+
+            ctx.fillStyle = "#38bdf8";
+            ctx.fillText(fpsLabel, boxX + 8, boxY + 15);
+            ctx.restore();
+        }
+    };
+
+    draw._commandsPatched = true;
+})();
+
+setInterval(() => {
+    currentFpsValue = Math.max(1, fpsFrameCount);
+    fpsFrameCount = 0;
+}, 1000);
+
+ensureCommandsTabUi();
+
+// --- Fondo animado de inicio de sesión con los perritos idénticos a los del juego ---
+(function setupLoginBackground() {
     if (!authModal) return;
 
-    function ensureLoginSceneStyles() {
-        if (document.getElementById("tfdLoginSceneStyle")) return;
+    if (!document.getElementById("tfdLoginStyle")) {
         const style = document.createElement("style");
-        style.id = "tfdLoginSceneStyle";
+        style.id = "tfdLoginStyle";
         style.textContent = `
           #authModal.open {
-            background: rgba(5, 10, 20, 0.72) !important;
-            backdrop-filter: blur(2px);
+            background: rgba(8, 12, 20, 0.78) !important;
           }
           #tfdLoginCanvas {
             position: fixed;
@@ -6309,10 +6516,12 @@ draw = function patchedDrawWithCommands() {
             pointer-events: none;
             display: none;
           }
-          body.tfd-login-active #tfdLoginCanvas {
+          #authModal.open #tfdLoginCanvas {
             display: block;
           }
-          #authModal > *:not(#tfdLoginCanvas) {
+          #authModal .modal-card,
+          #authModal .auth-card,
+          #authModal > div {
             position: relative;
             z-index: 1;
           }
@@ -6320,282 +6529,176 @@ draw = function patchedDrawWithCommands() {
         document.head.appendChild(style);
     }
 
-    ensureLoginSceneStyles();
-
     let bgCanvas = document.getElementById("tfdLoginCanvas");
     if (!bgCanvas) {
         bgCanvas = document.createElement("canvas");
         bgCanvas.id = "tfdLoginCanvas";
         authModal.prepend(bgCanvas);
     }
+
     const bgCtx = bgCanvas.getContext("2d");
     if (!bgCtx) return;
 
-    let animFrameId = null;
-    let lastTs = performance.now();
-    let worldClock = 0;
+    let width = 0;
+    let height = 0;
 
+    function resize() {
+        width = bgCanvas.width = window.innerWidth;
+        height = bgCanvas.height = window.innerHeight;
+    }
+    resize();
+    window.addEventListener("resize", resize);
+
+    const floorH = 64;
     const palette = ["#b46535", "#4cc9f0", "#facc15", "#06d6a0", "#f472b6", "#a78bfa", "#fb923c"];
+    const hats = ["none", "crown", "cap", "antenna", "visor", "halo"];
 
-    const walkers = [
-        { x: 140, dir: 1, speed: 78, color: palette[0], phase: 0.2, hasBread: true, hat: "cap" },
-        { x: 360, dir: -1, speed: 94, color: palette[1], phase: 1.7, hasBread: false, hat: "crown" },
-        { x: 580, dir: 1, speed: 68, color: palette[2], phase: 3.1, hasBread: false, hat: "none" },
-        { x: 790, dir: -1, speed: 86, color: palette[3], phase: 4.5, hasBread: true, hat: "antenna" }
-    ];
+    const dogs = Array.from({ length: 5 }, (_, i) => {
+        const dir = i % 2 === 0 ? 1 : -1;
+        return {
+            x: (width * (i + 1)) / 6,
+            y: 0,
+            vx: dir * (78 + i * 14),
+            vy: 0,
+            width: 28,
+            height: 28,
+            facing: dir,
+            color: palette[i % palette.length],
+            hat: hats[i % hats.length],
+            equippedAccessory: "none",
+            onGround: true,
+            isClimbing: false,
+            hasGem: false,
+            runCycle: i * 1.4,
+            runSpeedFactor: 1,
+            idleCycle: i * 0.9,
+            jumpTimer: 1.1 + i * 0.65
+        };
+    });
 
-    const floatingBreads = [
-        { bx: 0.22, by: 0.28, amp: 8, spd: 2.1, rot: -0.2 },
-        { bx: 0.5, by: 0.21, amp: 10, spd: 1.7, rot: 0.15 },
-        { bx: 0.78, by: 0.3, amp: 7, spd: 2.4, rot: -0.1 }
-    ];
-
-    function resizeSceneCanvas() {
-        const dpr = Math.min(window.devicePixelRatio || 1, 2);
-        const w = window.innerWidth;
-        const h = window.innerHeight;
-        bgCanvas.width = Math.max(1, Math.floor(w * dpr));
-        bgCanvas.height = Math.max(1, Math.floor(h * dpr));
-        bgCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        return { w, h };
-    }
-
-    function drawMiniDog(x, groundY, dir, color, runPhase, hasBread, hat) {
-        const bob = Math.abs(Math.sin(runPhase)) * 3.5;
-        const legSwing = Math.sin(runPhase) * 6;
-        const y = groundY - bob;
-
-        bgCtx.save();
-
-        bgCtx.fillStyle = "rgba(0, 0, 0, 0.28)";
-        bgCtx.beginPath();
-        bgCtx.ellipse(x, groundY + 2, 16, 4.5, 0, 0, Math.PI * 2);
-        bgCtx.fill();
-
-        bgCtx.strokeStyle = color;
-        bgCtx.lineWidth = 4;
-        bgCtx.lineCap = "round";
-        bgCtx.beginPath();
-        bgCtx.moveTo(x - dir * 10, y - 12);
-        bgCtx.quadraticCurveTo(x - dir * 18, y - 20 + legSwing * 0.4, x - dir * 21, y - 14);
-        bgCtx.stroke();
-
-        bgCtx.strokeStyle = "#1e293b";
-        bgCtx.lineWidth = 3.5;
-        bgCtx.beginPath();
-        bgCtx.moveTo(x - dir * 6, y - 6);
-        bgCtx.lineTo(x - dir * 6 - legSwing * 0.6, y);
-        bgCtx.moveTo(x + dir * 6, y - 6);
-        bgCtx.lineTo(x + dir * 6 + legSwing * 0.6, y);
-        bgCtx.stroke();
-
-        bgCtx.fillStyle = color;
-        bgCtx.beginPath();
-        bgCtx.roundRect(x - 12, y - 17, 24, 12, 5);
-        bgCtx.fill();
-
-        const hx = x + dir * 11;
-        const hy = y - 19;
-        bgCtx.beginPath();
-        bgCtx.arc(hx, hy, 8, 0, Math.PI * 2);
-        bgCtx.fill();
-
-        bgCtx.fillStyle = color;
-        bgCtx.beginPath();
-        bgCtx.ellipse(hx - dir * 3, hy - 5, 3.5, 6.5, dir * 0.35, 0, Math.PI * 2);
-        bgCtx.fill();
-
-        bgCtx.fillStyle = "#0f172a";
-        bgCtx.beginPath();
-        bgCtx.arc(hx + dir * 3, hy - 1.5, 1.8, 0, Math.PI * 2);
-        bgCtx.fill();
-
-        bgCtx.beginPath();
-        bgCtx.arc(hx + dir * 8.5, hy + 0.5, 2, 0, Math.PI * 2);
-        bgCtx.fill();
-
-        if (hat === "crown") {
-            bgCtx.fillStyle = "#facc15";
-            bgCtx.beginPath();
-            bgCtx.moveTo(hx - 6, hy - 7);
-            bgCtx.lineTo(hx - 7, hy - 14);
-            bgCtx.lineTo(hx - 2, hy - 10);
-            bgCtx.lineTo(hx, hy - 15);
-            bgCtx.lineTo(hx + 2, hy - 10);
-            bgCtx.lineTo(hx + 7, hy - 14);
-            bgCtx.lineTo(hx + 6, hy - 7);
-            bgCtx.closePath();
-            bgCtx.fill();
-        } else if (hat === "cap") {
-            bgCtx.fillStyle = "#38bdf8";
-            bgCtx.beginPath();
-            bgCtx.arc(hx, hy - 6, 7.5, Math.PI, 0);
-            bgCtx.fill();
-            bgCtx.fillRect(hx - (dir === 1 ? 1 : 9), hy - 7, 10, 2.5);
-        } else if (hat === "antenna") {
-            bgCtx.strokeStyle = "#e2e8f0";
-            bgCtx.lineWidth = 2;
-            bgCtx.beginPath();
-            bgCtx.moveTo(hx, hy - 7);
-            bgCtx.lineTo(hx, hy - 15);
-            bgCtx.stroke();
-            bgCtx.fillStyle = "#f472b6";
-            bgCtx.beginPath();
-            bgCtx.arc(hx, hy - 16, 3, 0, Math.PI * 2);
-            bgCtx.fill();
-        }
-
-        if (hasBread) {
-            const bx = hx + dir * 11;
-            const by = hy + 2;
-            bgCtx.fillStyle = "#d97706";
-            bgCtx.beginPath();
-            bgCtx.ellipse(bx, by, 7, 4.5, dir * 0.25, 0, Math.PI * 2);
-            bgCtx.fill();
-            bgCtx.fillStyle = "#fbbf24";
-            bgCtx.beginPath();
-            bgCtx.ellipse(bx, by - 1, 5.5, 3, dir * 0.25, 0, Math.PI * 2);
-            bgCtx.fill();
-        }
-
-        bgCtx.restore();
-    }
-
-    function drawMiniBread(x, y, rot) {
-        bgCtx.save();
-        bgCtx.translate(x, y);
-        bgCtx.rotate(rot);
-        bgCtx.fillStyle = "#b45309";
-        bgCtx.beginPath();
-        bgCtx.ellipse(0, 0, 13, 8, 0, 0, Math.PI * 2);
-        bgCtx.fill();
-        bgCtx.fillStyle = "#f59e0b";
-        bgCtx.beginPath();
-        bgCtx.ellipse(0, -1.5, 11, 5.5, 0, 0, Math.PI * 2);
-        bgCtx.fill();
-        bgCtx.strokeStyle = "#78350f";
-        bgCtx.lineWidth = 1.6;
-        bgCtx.beginPath();
-        bgCtx.moveTo(-4, -4);
-        bgCtx.lineTo(-2, 3);
-        bgCtx.moveTo(3, -4);
-        bgCtx.lineTo(5, 3);
-        bgCtx.stroke();
-        bgCtx.restore();
-    }
+    const breads = Array.from({ length: 6 }, (_, i) => ({
+        x: ((i + 1) / 7) * 1200,
+        baseY: 140 + (i % 3) * 85,
+        phase: i * 1.1,
+        w: 28,
+        h: 20
+    }));
 
     function drawMiniDogHouse(x, groundY) {
-        bgCtx.save();
-        bgCtx.fillStyle = "#7c2d12";
-        bgCtx.fillRect(x - 24, groundY - 34, 48, 34);
-        bgCtx.fillStyle = "#9a3412";
-        bgCtx.fillRect(x - 20, groundY - 30, 40, 30);
+        const w = 44;
+        const h = 54;
+        const roofH = 22;
+        const bodyTop = groundY - h + roofH - 4;
+        const bodyH = h - roofH + 4;
 
-        bgCtx.fillStyle = "#dc2626";
+        bgCtx.save();
+        bgCtx.fillStyle = "#15803d";
+        bgCtx.fillRect(x - 3, groundY - 4, w + 6, 5);
+
+        bgCtx.fillStyle = "#92400e";
+        bgCtx.fillRect(x + 3, bodyTop, w - 6, bodyH - 3);
+
+        bgCtx.fillStyle = "#1e1b18";
         bgCtx.beginPath();
-        bgCtx.moveTo(x - 30, groundY - 32);
-        bgCtx.lineTo(x, groundY - 56);
-        bgCtx.lineTo(x + 30, groundY - 32);
+        bgCtx.arc(x + w / 2, groundY - 17, 8, Math.PI, 0);
+        bgCtx.lineTo(x + w / 2 + 8, groundY - 3);
+        bgCtx.lineTo(x + w / 2 - 8, groundY - 3);
         bgCtx.closePath();
         bgCtx.fill();
 
-        bgCtx.fillStyle = "#1c1917";
+        bgCtx.fillStyle = "#b91c1c";
         bgCtx.beginPath();
-        bgCtx.arc(x, groundY - 14, 10, Math.PI, 0);
-        bgCtx.lineTo(x + 10, groundY);
-        bgCtx.lineTo(x - 10, groundY);
+        bgCtx.moveTo(x - 4, bodyTop + 2);
+        bgCtx.lineTo(x + w / 2, groundY - h);
+        bgCtx.lineTo(x + w + 4, bodyTop + 2);
         bgCtx.closePath();
         bgCtx.fill();
         bgCtx.restore();
     }
 
-    function renderLoginScene(now) {
-        if (!authModal.classList.contains("open")) {
-            document.body.classList.remove("tfd-login-active");
-            animFrameId = null;
-            return;
-        }
+    let prev = performance.now();
+    function loop(now) {
+        const dt = Math.min(0.05, (now - prev) / 1000);
+        prev = now;
 
-        const dt = Math.min(0.05, (now - lastTs) / 1000);
-        lastTs = now;
-        worldClock += dt;
+        if (authModal.classList.contains("open")) {
+            const groundY = height - floorH;
 
-        const { w, h } = resizeSceneCanvas();
+            const grad = bgCtx.createLinearGradient(0, 0, 0, groundY);
+            grad.addColorStop(0, "#0b132b");
+            grad.addColorStop(1, "#1c2541");
+            bgCtx.fillStyle = grad;
+            bgCtx.fillRect(0, 0, width, groundY);
 
-        const skyGrad = bgCtx.createLinearGradient(0, 0, 0, h);
-        skyGrad.addColorStop(0, "#0f172a");
-        skyGrad.addColorStop(0.65, "#1e293b");
-        skyGrad.addColorStop(1, "#172554");
-        bgCtx.fillStyle = skyGrad;
-        bgCtx.fillRect(0, 0, w, h);
+            bgCtx.fillStyle = "#14532d";
+            bgCtx.fillRect(0, groundY - 6, width, 6);
+            bgCtx.fillStyle = "#6b4423";
+            bgCtx.fillRect(0, groundY, width, floorH);
 
-        bgCtx.fillStyle = "rgba(255, 255, 255, 0.35)";
-        for (let i = 0; i < 24; i++) {
-            const sx = ((i * 97 + worldClock * 6) % (w + 20)) - 10;
-            const sy = ((i * 53) % Math.max(80, h * 0.55)) + 16;
-            const r = (i % 2) + 1;
-            bgCtx.fillRect(sx, sy, r, r);
-        }
+            drawMiniDogHouse(Math.max(40, width - 110), groundY);
 
-        const groundY = Math.round(h * 0.78);
-
-        bgCtx.fillStyle = "#334155";
-        bgCtx.fillRect(w * 0.14, groundY - 58, 12, 58);
-        bgCtx.fillRect(w * 0.84, groundY - 68, 12, 68);
-
-        drawMiniDogHouse(w * 0.84 + 6, groundY - 68);
-
-        for (const b of floatingBreads) {
-            const bx = w * b.bx;
-            const by = h * b.by + Math.sin(worldClock * b.spd) * b.amp;
-            drawMiniBread(bx, by, b.rot + Math.sin(worldClock * 1.5) * 0.08);
-        }
-
-        bgCtx.fillStyle = "#1e293b";
-        bgCtx.fillRect(0, groundY, w, h - groundY);
-        bgCtx.fillStyle = "#16a34a";
-        bgCtx.fillRect(0, groundY, w, 7);
-
-        const minX = 36;
-        const maxX = Math.max(minX + 40, w - 36);
-        for (const p of walkers) {
-            p.x += p.dir * p.speed * dt;
-            p.phase += dt * 13;
-            if (p.x < minX) {
-                p.x = minX;
-                p.dir = 1;
-            } else if (p.x > maxX) {
-                p.x = maxX;
-                p.dir = -1;
+            for (const b of breads) {
+                const bx = (b.x % Math.max(240, width - 80)) + 20;
+                const by = b.baseY + Math.sin(now * 0.0025 + b.phase) * 10;
+                drawBreadShapeOnContext(bgCtx, bx, by, b.w, b.h);
             }
-            drawMiniDog(p.x, groundY, p.dir, p.color, p.phase, p.hasBread, p.hat);
+
+            for (const d of dogs) {
+                d.idleCycle += dt * 4.5;
+                d.jumpTimer -= dt;
+
+                if (d.onGround && d.jumpTimer <= 0) {
+                    d.vy = -440;
+                    d.onGround = false;
+                    d.jumpTimer = 1.4 + Math.random() * 1.4;
+                }
+
+                d.x += d.vx * dt;
+                if (d.x < 18) {
+                    d.x = 18;
+                    d.vx = Math.abs(d.vx);
+                    d.facing = 1;
+                } else if (d.x > width - 48) {
+                    d.x = Math.max(24, width - 48);
+                    d.vx = -Math.abs(d.vx);
+                    d.facing = -1;
+                }
+
+                if (!d.onGround) {
+                    d.vy += 1250 * dt;
+                    d.y += d.vy * dt;
+                    if (d.y >= groundY - d.height) {
+                        d.y = groundY - d.height;
+                        d.vy = 0;
+                        d.onGround = true;
+                    }
+                } else {
+                    d.y = groundY - d.height;
+                }
+
+                d.runSpeedFactor = d.onGround ? 1.05 : 0.85;
+                d.runCycle += dt * 16.5 * d.runSpeedFactor;
+
+                renderDogSpriteOnContext(bgCtx, d, {
+                    showLabels: false,
+                    showGuideOutline: false,
+                    isGuide: false
+                });
+            }
         }
 
-        animFrameId = requestAnimationFrame(renderLoginScene);
+        requestAnimationFrame(loop);
     }
-
-    function syncLoginSceneVisibility() {
-        const isOpen = authModal.classList.contains("open");
-        document.body.classList.toggle("tfd-login-active", isOpen);
-        if (isOpen && !animFrameId) {
-            lastTs = performance.now();
-            animFrameId = requestAnimationFrame(renderLoginScene);
-        }
-    }
-
-    const observer = new MutationObserver(syncLoginSceneVisibility);
-    observer.observe(authModal, { attributes: true, attributeFilter: ["class"] });
-    syncLoginSceneVisibility();
-})();
-
-function loop(now) {
-    const dt = Math.min(0.05, (now - lastTime) / 1000);
-    lastTime = now;
-
-    update(dt);
-    draw();
 
     requestAnimationFrame(loop);
+})();
+
+function frame(now) {
+    const dt = Math.min(0.05, (now - lastTime) / 1000);
+    lastTime = now;
+    update(dt);
+    draw();
+    requestAnimationFrame(frame);
 }
 
-requestAnimationFrame(loop);
+requestAnimationFrame(frame);
