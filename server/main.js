@@ -319,7 +319,8 @@ function createCleanGuestProfile(socketId = null) {
         breads: 0,
         gems: 0,
         bestTime: null,
-        equippedTitle: "auto"
+        equippedTitle: "auto",
+        clanId: null
     };
 }
 
@@ -1903,7 +1904,8 @@ function anyModalOpen() {
     const shopOpen = shopModal && shopModal.classList.contains("open");
     const nequiAdminOpen = nequiAdminModal && nequiAdminModal.classList.contains("open");
     const cmdOpen = document.getElementById("commandsTabModal")?.classList.contains("open");
-    return Boolean(authOpen || profOpen || inspOpen || titlesOpen || rankOpen || shopOpen || nequiAdminOpen || cmdOpen);
+    const clansOpen = document.getElementById("clansModal")?.classList.contains("open");
+    return Boolean(authOpen || profOpen || inspOpen || titlesOpen || rankOpen || shopOpen || nequiAdminOpen || cmdOpen || clansOpen);
 }
 
 function isShopItemEquipped(item) {
@@ -2653,10 +2655,15 @@ function applyAccountToProfile(acc) {
         const savedRaw = localStorage.getItem(STORAGE_KEY);
         if (savedRaw) {
             const savedParsed = JSON.parse(savedRaw);
-            if (savedParsed && savedParsed.account === acc.username && savedParsed.equippedTitle) {
-                profile.equippedTitle = isTitleUnlockedForFirsts(savedParsed.equippedTitle, profile.firsts)
-                    ? savedParsed.equippedTitle
-                    : "auto";
+            if (savedParsed && savedParsed.account === acc.username) {
+                if (savedParsed.equippedTitle) {
+                    profile.equippedTitle = isTitleUnlockedForFirsts(savedParsed.equippedTitle, profile.firsts)
+                        ? savedParsed.equippedTitle
+                        : "auto";
+                }
+                if (savedParsed.clanId) {
+                    profile.clanId = savedParsed.clanId;
+                }
             }
         }
     } catch (_) { }
@@ -2667,6 +2674,7 @@ function applyAccountToProfile(acc) {
     player.equippedAccessory = profile.equippedAccessory;
     player.firsts = profile.firsts;
     player.equippedTitle = profile.equippedTitle;
+    player.clanId = profile.clanId || null;
 
     currentNequiRef = generateNequiReference();
     saveProfile();
@@ -2687,6 +2695,7 @@ function resetToCleanGuest(notifyServer = false, systemMsg = null) {
     profile.gems = clean.gems;
     profile.bestTime = clean.bestTime;
     profile.equippedTitle = clean.equippedTitle;
+    profile.clanId = clean.clanId;
 
     player.name = profile.username;
     player.color = profile.color;
@@ -2694,6 +2703,7 @@ function resetToCleanGuest(notifyServer = false, systemMsg = null) {
     player.equippedAccessory = "none";
     player.firsts = 0;
     player.equippedTitle = "auto";
+    player.clanId = null;
 
     currentNequiRef = generateNequiReference();
 
@@ -3213,6 +3223,7 @@ function createRunner(name, color, hat, speed) {
         color,
         hat,
         equippedAccessory: "none",
+        clanId: null,
         facing: 1,
         x: 110,
         y: 340,
@@ -3263,6 +3274,7 @@ const player = createRunner(profile.username, profile.color, profile.hat, 240);
 player.firsts = profile.firsts;
 player.equippedTitle = profile.equippedTitle;
 player.equippedAccessory = profile.equippedAccessory;
+player.clanId = profile.clanId || null;
 const remotePlayers = new Map();
 
 if (canvas) {
@@ -3338,6 +3350,7 @@ function upsertRemotePlayer(p) {
             ...p,
             equippedTitle: p.equippedTitle || "auto",
             equippedAccessory: p.equippedAccessory || "none",
+            clanId: p.clanId || null,
             width: 28,
             height: 28,
             x: nextX,
@@ -3358,6 +3371,7 @@ function upsertRemotePlayer(p) {
         ...p,
         equippedTitle: p.equippedTitle || prev.equippedTitle || "auto",
         equippedAccessory: p.equippedAccessory || prev.equippedAccessory || "none",
+        clanId: p.clanId !== undefined ? p.clanId : prev.clanId || null,
         targetX: Number.isFinite(Number(p.x)) ? Number(p.x) : prev.targetX,
         targetY: Number.isFinite(Number(p.y)) ? Number(p.y) : prev.targetY
     });
@@ -3624,6 +3638,7 @@ function sendPlayerState() {
             hat: player.hat,
             equippedAccessory: profile.equippedAccessory || "none",
             equippedTitle: profile.equippedTitle,
+            clanId: profile.clanId || null,
             facing: player.facing,
             x: player.x,
             y: player.y,
@@ -4316,6 +4331,7 @@ function update(dt) {
     player.hat = profile.hat;
     player.equippedAccessory = profile.equippedAccessory || "none";
     player.equippedTitle = profile.equippedTitle;
+    player.clanId = profile.clanId || null;
 
     if (player.bubbleTimer > 0) {
         player.bubbleTimer = Math.max(0, player.bubbleTimer - dt);
@@ -5439,6 +5455,696 @@ draw = function patchedDrawWithCommands() {
     }
 };
 
+// --- Sistema de Clanes (Crear con 10.000 Panes o 170 Gemas = $25.000 COP, Unirse, Líder y Orden por Firsts) ---
+const CLAN_CREATION_COST = {
+    breads: 10000,
+    gems: 170,
+    copEquivalent: 25000
+};
+
+const CLANS_STORAGE_KEY = "plataformas_clans_v1";
+const CLAN_CHANNEL_NAME = "plataformas_clans_sync_v1";
+
+let clansStore = [];
+let clanSyncChannel = null;
+try {
+    if (typeof BroadcastChannel !== "undefined") {
+        clanSyncChannel = new BroadcastChannel(CLAN_CHANNEL_NAME);
+    }
+} catch (_) { }
+
+function getDefaultClans() {
+    return [
+        {
+            id: "clan_lobos_pan",
+            name: "Lobos del Pan",
+            tag: "[PAN]",
+            leader: "camilo",
+            members: [
+                { username: "camilo", firsts: 120, isAccount: true },
+                { username: "LunaCanela", firsts: 85, isAccount: true },
+                { username: "TobySprint", firsts: 42, isAccount: true }
+            ]
+        },
+        {
+            id: "clan_casita_veloz",
+            name: "Casita Veloz",
+            tag: "[VEL]",
+            leader: "MaxHueso",
+            members: [
+                { username: "MaxHueso", firsts: 210, isAccount: true },
+                { username: "KiraHielo", firsts: 64, isAccount: true }
+            ]
+        }
+    ];
+}
+
+function loadClansStore() {
+    try {
+        const raw = localStorage.getItem(CLANS_STORAGE_KEY);
+        if (raw) {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed) && parsed.length > 0) {
+                clansStore = parsed;
+                return;
+            }
+        }
+    } catch (_) { }
+    clansStore = getDefaultClans();
+    saveClansStore();
+}
+
+function saveClansStore() {
+    try {
+        localStorage.setItem(CLANS_STORAGE_KEY, JSON.stringify(clansStore));
+    } catch (_) { }
+}
+
+function broadcastClansUpdate() {
+    saveClansStore();
+    if (clanSyncChannel) {
+        try {
+            clanSyncChannel.postMessage({ type: "clans_updated", clans: clansStore });
+        } catch (_) { }
+    }
+    if (socket && socket.readyState === WebSocket.OPEN) {
+        socket.send(JSON.stringify({ type: "clans_sync", clans: clansStore }));
+    }
+}
+
+function getActiveUsernamesSet() {
+    const active = new Set();
+    const myName = String(profile.username || "").trim().toLowerCase();
+    if (myName) active.add(myName);
+    if (loggedInAccount) active.add(String(loggedInAccount).trim().toLowerCase());
+
+    for (const remote of remotePlayers.values()) {
+        const rName = String(remote.name || "").trim().toLowerCase();
+        if (rName) active.add(rName);
+    }
+    return active;
+}
+
+function syncCurrentPlayerInClans() {
+    const currentName = String(profile.username || "").trim();
+    if (!currentName) return;
+    const lowerName = currentName.toLowerCase();
+
+    for (const clan of clansStore) {
+        const existing = (clan.members || []).find(
+            (m) => String(m.username || "").trim().toLowerCase() === lowerName
+        );
+        if (existing) {
+            existing.username = currentName;
+            existing.firsts = Math.max(Number(existing.firsts) || 0, Number(profile.firsts) || 0);
+        }
+    }
+}
+
+function getPlayerCurrentClan() {
+    if (!profile.clanId) return null;
+    return clansStore.find((c) => c.id === profile.clanId) || null;
+}
+
+function getSortedClanMembers(clan) {
+    if (!clan || !Array.isArray(clan.members)) return [];
+    const activeSet = getActiveUsernamesSet();
+    const myLower = String(profile.username || "").trim().toLowerCase();
+
+    const mergedMap = new Map();
+
+    for (const m of clan.members) {
+        const uName = String(m.username || "").trim();
+        if (!uName) continue;
+        const key = uName.toLowerCase();
+        const isMe = key === myLower;
+        const firstsVal = isMe
+            ? Math.max(Number(m.firsts) || 0, Number(profile.firsts) || 0)
+            : Number(m.firsts) || 0;
+
+        mergedMap.set(key, {
+            username: uName,
+            firsts: firstsVal,
+            isOnline: activeSet.has(key),
+            isLeader: String(clan.leader || "").trim().toLowerCase() === key
+        });
+    }
+
+    for (const remote of remotePlayers.values()) {
+        const rName = String(remote.name || "").trim();
+        if (!rName) continue;
+        const key = rName.toLowerCase();
+        if (remote.clanId === clan.id && !mergedMap.has(key)) {
+            mergedMap.set(key, {
+                username: rName,
+                firsts: Number(remote.firsts) || 0,
+                isOnline: true,
+                isLeader: String(clan.leader || "").trim().toLowerCase() === key
+            });
+        }
+    }
+
+    return Array.from(mergedMap.values()).sort((a, b) => {
+        if (a.isOnline !== b.isOnline) {
+            return a.isOnline ? -1 : 1;
+        }
+        if (a.isOnline && b.isOnline) {
+            if (b.firsts !== a.firsts) return b.firsts - a.firsts;
+        }
+        if (a.isLeader !== b.isLeader) {
+            return a.isLeader ? -1 : 1;
+        }
+        return b.firsts - a.firsts;
+    });
+}
+
+function joinClanById(clanId) {
+    const targetClan = clansStore.find((c) => c.id === clanId);
+    if (!targetClan) return;
+
+    const currentName = String(profile.username || "").trim() || "Invitado";
+    const lowerName = currentName.toLowerCase();
+
+    for (const c of clansStore) {
+        if (c.id !== targetClan.id) {
+            c.members = (c.members || []).filter(
+                (m) => String(m.username || "").trim().toLowerCase() !== lowerName
+            );
+        }
+    }
+
+    if (!Array.isArray(targetClan.members)) targetClan.members = [];
+    const alreadyIn = targetClan.members.some(
+        (m) => String(m.username || "").trim().toLowerCase() === lowerName
+    );
+    if (!alreadyIn) {
+        targetClan.members.push({
+            username: currentName,
+            firsts: Number(profile.firsts) || 0
+        });
+    }
+
+    profile.clanId = targetClan.id;
+    player.clanId = profile.clanId;
+    saveProfile();
+    broadcastClansUpdate();
+    sendPlayerState();
+    appendSystemMessage(`🛡️ Te uniste al clan "${targetClan.name}" ${targetClan.tag || ""}.`);
+    renderClansModal(`¡Ahora eres miembro de ${targetClan.name}!`);
+}
+
+function leaveCurrentClan() {
+    const currentClan = getPlayerCurrentClan();
+    if (!currentClan) return;
+
+    const lowerName = String(profile.username || "").trim().toLowerCase();
+    const isLeader = String(currentClan.leader || "").trim().toLowerCase() === lowerName;
+
+    if (isLeader) {
+        renderClansModal("Eres el líder del clan. Transfiere el liderazgo o crea otro clan antes de salir.");
+        return;
+    }
+
+    currentClan.members = (currentClan.members || []).filter(
+        (m) => String(m.username || "").trim().toLowerCase() !== lowerName
+    );
+    profile.clanId = null;
+    player.clanId = null;
+    saveProfile();
+    broadcastClansUpdate();
+    sendPlayerState();
+    appendSystemMessage(`Saliste del clan "${currentClan.name}".`);
+    renderClansModal("Saliste de tu clan actual.");
+}
+
+function createNewClan(rawName, rawTag, paymentCurrency) {
+    const cleanName = String(rawName || "").trim().slice(0, 24);
+    const cleanTag = String(rawTag || "")
+        .trim()
+        .toUpperCase()
+        .replace(/[^A-Z0-9]/g, "")
+        .slice(0, 5);
+
+    if (cleanName.length < 3) {
+        renderClansModal("El nombre del clan debe tener al menos 3 caracteres.");
+        return;
+    }
+
+    const nameExists = clansStore.some(
+        (c) => String(c.name || "").trim().toLowerCase() === cleanName.toLowerCase()
+    );
+    if (nameExists) {
+        renderClansModal("Ya existe un clan con ese nombre.");
+        return;
+    }
+
+    const breadsBal = Number(profile.breads) || 0;
+    const gemsBal = Number(profile.gems) || 0;
+
+    if (paymentCurrency === "breads") {
+        if (breadsBal < CLAN_CREATION_COST.breads) {
+            renderClansModal(
+                `Necesitas ${CLAN_CREATION_COST.breads.toLocaleString("es-CO")} 🥖 para crear el clan (tienes ${breadsBal.toLocaleString("es-CO")} 🥖).`
+            );
+            return;
+        }
+        profile.breads = breadsBal - CLAN_CREATION_COST.breads;
+    } else if (paymentCurrency === "gems") {
+        if (gemsBal < CLAN_CREATION_COST.gems) {
+            renderClansModal(
+                `Necesitas ${CLAN_CREATION_COST.gems} 💎 (equiv. $${CLAN_CREATION_COST.copEquivalent.toLocaleString("es-CO")} COP) para crear el clan (tienes ${gemsBal} 💎).`
+            );
+            return;
+        }
+        profile.gems = gemsBal - CLAN_CREATION_COST.gems;
+    } else {
+        renderClansModal("Selecciona si pagarás con 10.000 Panes (🥖) o 170 Gemas (💎).");
+        return;
+    }
+
+    const leaderName = String(profile.username || "").trim() || "Invitado";
+    const lowerLeader = leaderName.toLowerCase();
+
+    for (const c of clansStore) {
+        c.members = (c.members || []).filter(
+            (m) => String(m.username || "").trim().toLowerCase() !== lowerLeader
+        );
+    }
+
+    const newClan = {
+        id: `clan_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+        name: cleanName,
+        tag: cleanTag ? `[${cleanTag}]` : "[CLAN]",
+        leader: leaderName,
+        members: [
+            {
+                username: leaderName,
+                firsts: Number(profile.firsts) || 0
+            }
+        ]
+    };
+
+    clansStore.unshift(newClan);
+    profile.clanId = newClan.id;
+    player.clanId = profile.clanId;
+    saveProfile();
+    broadcastClansUpdate();
+    sendPlayerState();
+
+    appendSystemMessage(`👑 ¡Creaste el clan "${newClan.name}" ${newClan.tag} y eres su Líder!`);
+    renderClansModal(`¡Clan "${newClan.name}" creado! Ya puedes invitar o ver que otros se unan.`);
+}
+
+function ensureClansUi() {
+    if (!document.getElementById("clansFeatureStyle")) {
+        const style = document.createElement("style");
+        style.id = "clansFeatureStyle";
+        style.textContent = `
+          #clansModal {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(2, 6, 23, 0.8);
+            z-index: 10002;
+            align-items: center;
+            justify-content: center;
+            padding: 16px;
+          }
+          #clansModal.open {
+            display: flex;
+          }
+          .clan-modal-card {
+            width: min(680px, 96vw);
+            max-height: 86vh;
+            overflow-y: auto;
+            background: #0f172a;
+            border: 1px solid #334155;
+            border-radius: 12px;
+            padding: 16px;
+            color: #f8fafc;
+            box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
+          }
+          .clan-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            padding-bottom: 10px;
+            border-bottom: 1px solid #1e293b;
+          }
+          .clan-balances {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            font-size: 12px;
+          }
+          .clan-pill {
+            background: #1e293b;
+            border: 1px solid #334155;
+            border-radius: 999px;
+            padding: 4px 10px;
+            color: #e2e8f0;
+          }
+          .clan-box {
+            background: #131c31;
+            border: 1px solid #263554;
+            border-radius: 10px;
+            padding: 12px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+          }
+          .clan-create-form {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            align-items: center;
+          }
+          .clan-input, .clan-select {
+            padding: 7px 10px;
+            border-radius: 7px;
+            border: 1px solid #334155;
+            background: #0f172a;
+            color: #f8fafc;
+            font-size: 12px;
+          }
+          .clan-btn {
+            padding: 7px 12px;
+            border-radius: 7px;
+            border: 1px solid #38bdf8;
+            background: #0284c7;
+            color: #ffffff;
+            font-size: 12px;
+            font-weight: 700;
+            cursor: pointer;
+          }
+          .clan-btn:hover {
+            background: #0369a1;
+          }
+          .clan-btn.secondary {
+            background: #1e293b;
+            border-color: #475569;
+            color: #e2e8f0;
+          }
+          .clan-btn.danger {
+            background: #7f1d1d;
+            border-color: #ef4444;
+            color: #fef2f2;
+          }
+          .clan-list {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+          }
+          .clan-card {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 10px;
+            padding: 10px 12px;
+            border-radius: 8px;
+            background: #1e293b;
+            border: 1px solid #334155;
+          }
+          .clan-member-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            padding: 8px 12px;
+            border-radius: 8px;
+            transition: opacity 0.2s ease;
+          }
+          .clan-member-row.online {
+            background: rgba(14, 165, 233, 0.14);
+            border: 1px solid #38bdf8;
+            opacity: 1;
+          }
+          .clan-member-row.offline {
+            background: rgba(30, 41, 59, 0.5);
+            border: 1px dashed #475569;
+            opacity: 0.45;
+          }
+          .clan-leader-badge {
+            background: #854d0e;
+            color: #fde047;
+            border: 1px solid #facc15;
+            border-radius: 999px;
+            padding: 2px 8px;
+            font-size: 10px;
+            font-weight: 800;
+            text-transform: uppercase;
+          }
+          .clan-status-badge {
+            border-radius: 999px;
+            padding: 2px 8px;
+            font-size: 10px;
+            font-weight: 700;
+          }
+          .clan-status-badge.on {
+            background: #065f46;
+            color: #6ee7b7;
+          }
+          .clan-status-badge.off {
+            background: #334155;
+            color: #94a3b8;
+          }
+        `;
+        document.head.appendChild(style);
+    }
+
+    let openBtn = document.getElementById("openClansBtn");
+    if (!openBtn) {
+        openBtn = document.createElement("button");
+        openBtn.type = "button";
+        openBtn.id = "openClansBtn";
+        openBtn.className = "studio-btn";
+        openBtn.textContent = "🛡️ Clanes";
+
+        const studioGroup = document.querySelector("#mapStudioBar .studio-controls-group");
+        if (studioGroup) {
+            studioGroup.appendChild(openBtn);
+        } else {
+            openBtn.style.cssText = "position:fixed;top:12px;right:12px;z-index:9998;";
+            document.body.appendChild(openBtn);
+        }
+    }
+
+    let modal = document.getElementById("clansModal");
+    if (!modal) {
+        modal = document.createElement("div");
+        modal.id = "clansModal";
+        modal.innerHTML = `
+          <div class="clan-modal-card">
+            <div class="clan-header">
+              <div>
+                <strong style="font-size:16px;">🛡️ Sistema de Clanes</strong>
+                <div style="font-size:11px;color:#94a3b8;">
+                  Crear clan: <strong>10.000 🥖</strong> o <strong>170 💎</strong> (equiv. <strong>$25.000 COP</strong>)
+                </div>
+              </div>
+              <button type="button" id="closeClansModalBtn" class="clan-btn secondary">Cerrar</button>
+            </div>
+
+            <div class="clan-balances">
+              <span class="clan-pill" id="clanMyBreads">🥖 Panes: 0</span>
+              <span class="clan-pill" id="clanMyGems">💎 Gemas: 0</span>
+              <span class="clan-pill" id="clanMyCurrent">Clan: Ninguno</span>
+            </div>
+
+            <div id="clanFeedbackMsg" style="font-size:12px;color:#38bdf8;min-height:16px;"></div>
+
+            <div class="clan-box">
+              <strong style="font-size:13px;color:#fde68a;">Crear un Nuevo Clan</strong>
+              <div class="clan-create-form">
+                <input type="text" id="newClanNameInput" class="clan-input" placeholder="Nombre del clan..." maxlength="24" style="flex:1;min-width:150px;" />
+                <input type="text" id="newClanTagInput" class="clan-input" placeholder="TAG (ej. PAN)" maxlength="5" style="width:90px;" />
+                <select id="newClanPaySelect" class="clan-select">
+                  <option value="breads">Pagar con 10.000 🥖 Panes</option>
+                  <option value="gems">Pagar con 170 💎 Gemas ($25.000 COP)</option>
+                </select>
+                <button type="button" id="createClanSubmitBtn" class="clan-btn">Crear Clan</button>
+              </div>
+            </div>
+
+            <div class="clan-box" id="myClanSection">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                <strong id="myClanTitle" style="font-size:14px;color:#38bdf8;">Mi Clan</strong>
+                <button type="button" id="leaveClanBtn" class="clan-btn danger" style="display:none;">Salir del Clan</button>
+              </div>
+              <div style="font-size:11px;color:#94a3b8;">
+                Activos resaltados arriba ordenados de mayor a menor <strong>Firsts</strong> • Inactivos abajo en modo <strong>OFF</strong> transparente.
+              </div>
+              <div id="myClanMembersList" class="clan-list"></div>
+            </div>
+
+            <div class="clan-box">
+              <strong style="font-size:13px;color:#e2e8f0;">Clanes Disponibles para Unirse</strong>
+              <div id="availableClansList" class="clan-list"></div>
+            </div>
+          </div>
+        `;
+        document.body.appendChild(modal);
+
+        modal.addEventListener("click", (e) => {
+            if (e.target === modal) modal.classList.remove("open");
+        });
+
+        document.getElementById("closeClansModalBtn").addEventListener("click", () => {
+            modal.classList.remove("open");
+        });
+
+        document.getElementById("createClanSubmitBtn").addEventListener("click", () => {
+            const nameVal = document.getElementById("newClanNameInput")?.value || "";
+            const tagVal = document.getElementById("newClanTagInput")?.value || "";
+            const payVal = document.getElementById("newClanPaySelect")?.value || "breads";
+            createNewClan(nameVal, tagVal, payVal);
+        });
+
+        document.getElementById("leaveClanBtn").addEventListener("click", () => {
+            leaveCurrentClan();
+        });
+    }
+
+    openBtn.addEventListener("click", () => {
+        renderClansModal();
+        modal.classList.add("open");
+    });
+}
+
+function renderClansModal(feedbackText = "") {
+    ensureClansUi();
+    syncCurrentPlayerInClans();
+
+    const breadsEl = document.getElementById("clanMyBreads");
+    const gemsEl = document.getElementById("clanMyGems");
+    const currentClanEl = document.getElementById("clanMyCurrent");
+    const feedbackEl = document.getElementById("clanFeedbackMsg");
+    const myClanTitleEl = document.getElementById("myClanTitle");
+    const leaveClanBtn = document.getElementById("leaveClanBtn");
+    const membersListEl = document.getElementById("myClanMembersList");
+    const availableListEl = document.getElementById("availableClansList");
+
+    const myClan = getPlayerCurrentClan();
+
+    if (breadsEl) breadsEl.textContent = `🥖 Panes: ${Number(profile.breads || 0).toLocaleString("es-CO")}`;
+    if (gemsEl) gemsEl.textContent = `💎 Gemas: ${Number(profile.gems || 0).toLocaleString("es-CO")}`;
+    if (currentClanEl) {
+        currentClanEl.textContent = myClan ? `Clan: ${myClan.name} ${myClan.tag || ""}` : "Clan: Ninguno";
+    }
+    if (feedbackEl && feedbackText) {
+        feedbackEl.textContent = feedbackText;
+    }
+
+    if (membersListEl) {
+        membersListEl.innerHTML = "";
+        if (!myClan) {
+            if (myClanTitleEl) myClanTitleEl.textContent = "Mi Clan (Sin clan actualmente)";
+            if (leaveClanBtn) leaveClanBtn.style.display = "none";
+            membersListEl.innerHTML =
+                '<div style="color:#94a3b8;font-size:12px;">Únete a un clan de la lista de abajo o crea uno nuevo.</div>';
+        } else {
+            if (myClanTitleEl) {
+                myClanTitleEl.textContent = `${myClan.name} ${myClan.tag || ""} — Líder: 👑 ${myClan.leader}`;
+            }
+            const isLeader =
+                String(myClan.leader || "").trim().toLowerCase() ===
+                String(profile.username || "").trim().toLowerCase();
+            if (leaveClanBtn) {
+                leaveClanBtn.style.display = isLeader ? "none" : "inline-block";
+            }
+
+            const sortedMembers = getSortedClanMembers(myClan);
+            for (const member of sortedMembers) {
+                const row = document.createElement("div");
+                row.className = `clan-member-row ${member.isOnline ? "online" : "offline"}`;
+
+                const left = document.createElement("div");
+                left.style.cssText = "display:flex;align-items:center;gap:8px;flex-wrap:wrap;";
+
+                const nameStrong = document.createElement("strong");
+                nameStrong.textContent = member.username;
+                nameStrong.style.color = member.isOnline ? "#f8fafc" : "#cbd5e1";
+                left.appendChild(nameStrong);
+
+                if (member.isLeader) {
+                    const leaderBadge = document.createElement("span");
+                    leaderBadge.className = "clan-leader-badge";
+                    leaderBadge.textContent = "👑 Líder";
+                    left.appendChild(leaderBadge);
+                }
+
+                const statusBadge = document.createElement("span");
+                statusBadge.className = `clan-status-badge ${member.isOnline ? "on" : "off"}`;
+                statusBadge.textContent = member.isOnline ? "ACTIVO" : "OFF";
+                left.appendChild(statusBadge);
+
+                const right = document.createElement("strong");
+                right.style.cssText = member.isOnline ? "color:#38bdf8;font-size:12px;" : "color:#94a3b8;font-size:12px;";
+                right.textContent = `${Number(member.firsts || 0).toLocaleString("es-CO")} Firsts`;
+
+                row.appendChild(left);
+                row.appendChild(right);
+                membersListEl.appendChild(row);
+            }
+        }
+    }
+
+    if (availableListEl) {
+        availableListEl.innerHTML = "";
+        for (const clan of clansStore) {
+            const isMember = myClan && myClan.id === clan.id;
+            const activeCount = getSortedClanMembers(clan).filter((m) => m.isOnline).length;
+            const totalCount = getSortedClanMembers(clan).length;
+
+            const card = document.createElement("div");
+            card.className = "clan-card";
+
+            const info = document.createElement("div");
+            info.innerHTML = `
+              <strong style="color:#f8fafc;">${clan.name}</strong>
+              <span style="color:#38bdf8;font-size:11px;font-weight:700;">${clan.tag || ""}</span>
+              <div style="font-size:11px;color:#cbd5e1;">
+                👑 Líder: <strong>${clan.leader}</strong> • Miembros: ${totalCount} (${activeCount} activos)
+              </div>
+            `;
+
+            const joinBtn = document.createElement("button");
+            joinBtn.type = "button";
+            joinBtn.className = isMember ? "clan-btn secondary" : "clan-btn";
+            joinBtn.textContent = isMember ? "En este clan" : "Unirse";
+            joinBtn.disabled = Boolean(isMember);
+            if (!isMember) {
+                joinBtn.addEventListener("click", () => joinClanById(clan.id));
+            }
+
+            card.appendChild(info);
+            card.appendChild(joinBtn);
+            availableListEl.appendChild(card);
+        }
+    }
+}
+
+if (clanSyncChannel) {
+    clanSyncChannel.onmessage = (ev) => {
+        const data = ev.data;
+        if (data && data.type === "clans_updated" && Array.isArray(data.clans)) {
+            clansStore = data.clans;
+            saveClansStore();
+            if (document.getElementById("clansModal")?.classList.contains("open")) {
+                renderClansModal();
+            }
+        }
+    };
+}
+
+loadClansStore();
+ensureClansUi();
+
 function loop(now) {
     const dt = Math.min((now - lastTime) / 1000, 0.05);
     lastTime = now;
@@ -5562,52 +6268,74 @@ requestAnimationFrame(loop);
             ];
             for (const c of clouds) {
                 const cx = ((c.baseX + t * c.speed) % (w + 180)) - 90;
+                lctx.save();
+                lctx.translate(cx, c.y);
+                lctx.scale(c.s, c.s);
                 lctx.beginPath();
-                lctx.arc(cx, c.y, 22 * c.s, 0, Math.PI * 2);
-                lctx.arc(cx + 18 * c.s, c.y - 6 * c.s, 26 * c.s, 0, Math.PI * 2);
-                lctx.arc(cx + 38 * c.s, c.y, 20 * c.s, 0, Math.PI * 2);
+                lctx.arc(0, 0, 22, 0, Math.PI * 2);
+                lctx.arc(20, -4, 26, 0, Math.PI * 2);
+                lctx.arc(44, 0, 20, 0, Math.PI * 2);
                 lctx.fill();
+                lctx.restore();
             }
 
-            lctx.fillStyle = "#56ab54";
+            lctx.fillStyle = "#8bc34a";
             lctx.beginPath();
-            lctx.moveTo(0, groundY);
-            lctx.quadraticCurveTo(420, groundY - 75, w, groundY - 22);
-            lctx.lineTo(w, groundY);
+            lctx.ellipse(w * 0.62, groundY + 6, 260, 58, 0, 0, Math.PI * 2);
+            lctx.fill();
+
+            lctx.fillStyle = "#7cb342";
+            lctx.beginPath();
+            lctx.ellipse(w * 0.85, groundY + 10, 220, 46, 0, 0, Math.PI * 2);
+            lctx.fill();
+
+            const houseX = w - 210;
+            const houseY = groundY - 78;
+
+            lctx.fillStyle = "#d97706";
+            lctx.fillRect(houseX + 12, houseY + 34, 88, 44);
+            lctx.strokeStyle = "#5c2c16";
+            lctx.lineWidth = 2.5;
+            lctx.strokeRect(houseX + 12, houseY + 34, 88, 44);
+
+            lctx.fillStyle = "#dc2626";
+            lctx.beginPath();
+            lctx.moveTo(houseX + 2, houseY + 36);
+            lctx.lineTo(houseX + 56, houseY + 4);
+            lctx.lineTo(houseX + 110, houseY + 36);
+            lctx.closePath();
+            lctx.fill();
+            lctx.stroke();
+
+            lctx.fillStyle = "#3b1a0c";
+            lctx.beginPath();
+            lctx.arc(houseX + 56, houseY + 56, 15, Math.PI, 0);
+            lctx.lineTo(houseX + 71, houseY + 78);
+            lctx.lineTo(houseX + 41, houseY + 78);
             lctx.closePath();
             lctx.fill();
 
-            lctx.fillStyle = "#3d8b37";
+            lctx.fillStyle = "#fef3c7";
+            lctx.fillRect(houseX + 49, houseY + 23, 14, 4);
+            lctx.beginPath();
+            lctx.arc(houseX + 49, houseY + 23.5, 3, 0, Math.PI * 2);
+            lctx.arc(houseX + 49, houseY + 26.5, 3, 0, Math.PI * 2);
+            lctx.arc(houseX + 63, houseY + 23.5, 3, 0, Math.PI * 2);
+            lctx.arc(houseX + 63, houseY + 26.5, 3, 0, Math.PI * 2);
+            lctx.fill();
+
+            lctx.fillStyle = "#7c4a21";
             lctx.fillRect(0, groundY, w, h - groundY);
-            lctx.fillStyle = "#52b748";
-            lctx.fillRect(0, groundY, w, 10);
+            lctx.fillStyle = "#4ea845";
+            lctx.fillRect(0, groundY, w, 14);
+            lctx.fillStyle = "#68c356";
+            lctx.fillRect(0, groundY, w, 5);
 
-            const ballRadius = 24;
-            const ballX = 565 + Math.sin(t * 1.4) * 115;
-            const ballY = groundY - ballRadius;
-            const ballAngle = Math.sin(t * 1.4) * 3.2;
+            const hop1 = Math.abs(Math.sin(t * 5.2)) * 12;
+            const hop2 = Math.abs(Math.sin(t * 5.2 + 1.4)) * 10;
 
-            lctx.save();
-            lctx.translate(ballX, ballY);
-            lctx.rotate(ballAngle);
-            lctx.fillStyle = "#f8fafc";
-            lctx.beginPath();
-            lctx.arc(0, 0, ballRadius, 0, Math.PI * 2);
-            lctx.fill();
-            lctx.strokeStyle = "#1e293b";
-            lctx.lineWidth = 2;
-            lctx.stroke();
-
-            lctx.fillStyle = "#ef4444";
-            lctx.beginPath();
-            lctx.arc(0, -8, 8, 0, Math.PI * 2);
-            lctx.fill();
-            lctx.restore();
-
-            const fur = (typeof profile !== "undefined" && profile.color) ? profile.color : "#b46535";
-            const dogX = ballX - 4;
-            const dogY = ballY - ballRadius - 14 + Math.sin(t * 5.6) * 1.5;
-            drawLoginDog(dogX, dogY, fur, t);
+            drawLoginDog(w * 0.56, groundY - 15 - hop1, "#b46535", t);
+            drawLoginDog(w * 0.68, groundY - 15 - hop2, "#e5e7eb", t + 0.8);
         }
 
         requestAnimationFrame(drawLoginFrame);
