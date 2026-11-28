@@ -719,6 +719,80 @@ wss.on("connection", (ws) => {
             return;
         }
 
+        if (msg.type === "clan_toggle_role") {
+            if (!client.accountUsername) return;
+            const myClan = findClanByMember(client.accountUsername);
+            if (!myClan || myClan.leader !== client.accountUsername) return;
+
+            const targetUsername = String(msg.targetUsername || "").trim();
+            if (!targetUsername || targetUsername === client.accountUsername) return;
+
+            const member = (myClan.members || []).find(
+                (m) => String(m.username || "").toLowerCase() === targetUsername.toLowerCase()
+            );
+            if (!member) return;
+
+            member.role = member.role === "officer" ? "member" : "officer";
+            persistClans();
+
+            broadcastAll({
+                clans: clansDb,
+                leaderboard: getLeaderboardData()
+            });
+            return;
+        }
+
+        if (msg.type === "clan_kick") {
+            if (!client.accountUsername) return;
+            const myClan = findClanByMember(client.accountUsername);
+            if (!myClan) return;
+
+            const actorMember = (myClan.members || []).find(
+                (m) => String(m.username || "").toLowerCase() === String(client.accountUsername).toLowerCase()
+            );
+            const actorRole = actorMember ? actorMember.role : null;
+
+            const targetUsername = String(msg.targetUsername || "").trim();
+            if (!targetUsername || targetUsername === client.accountUsername) return;
+
+            const targetMember = (myClan.members || []).find(
+                (m) => String(m.username || "").toLowerCase() === targetUsername.toLowerCase()
+            );
+            if (!targetMember) return;
+
+            const canKick =
+                actorRole === "leader" || (actorRole === "officer" && targetMember.role === "member");
+            if (!canKick) return;
+
+            myClan.members = (myClan.members || []).filter(
+                (m) => String(m.username || "").toLowerCase() !== targetUsername.toLowerCase()
+            );
+            persistClans();
+
+            for (const c of clients.values()) {
+                if (
+                    c.ws.readyState === WebSocket.OPEN &&
+                    c.accountUsername &&
+                    String(c.accountUsername).toLowerCase() === targetUsername.toLowerCase()
+                ) {
+                    c.ws.send(
+                        JSON.stringify({
+                            type: "shop_result",
+                            ok: false,
+                            error: `Fuiste expulsado del clan [${normalizeClanTag(myClan.tag)}] ${myClan.name}.`
+                        })
+                    );
+                }
+            }
+
+            broadcastAll({
+                clans: clansDb,
+                leaderboard: getLeaderboardData()
+            });
+            syncAllClientsClanState();
+            return;
+        }
+
         if (msg.type === "clan_chat") {
             if (!client.accountUsername) return;
             const myClan = findClanByMember(client.accountUsername);
