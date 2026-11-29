@@ -7,133 +7,6 @@ const CLANS_STORAGE_KEY = "plataformas_clans_v1";
 const MAP_CHANNEL_NAME = "plataformas_map_sync_v1";
 const ADMIN_USERNAME = "camilo";
 
-// --- Motor de Música y Efectos de Sonido (Web Audio API) ---
-const soundSystem = (() => {
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    let audioCtx = null;
-    let enabled = true;
-    let bgmTimer = null;
-    let noteIndex = 0;
-
-    // Melodía suave y alegre en bucle (notas en Hz)
-    const melody = [
-        523.25, 0, 659.25, 783.99, 659.25, 587.33, 523.25, 0,
-        440.00, 0, 523.25, 659.25, 587.33, 523.25, 493.88, 0,
-        392.00, 0, 493.88, 587.33, 659.25, 587.33, 493.88, 392.00,
-        440.00, 523.25, 587.33, 659.25, 587.33, 0, 392.00, 0
-    ];
-
-    function ensureContext() {
-        if (!AudioCtx) return null;
-        if (!audioCtx) {
-            audioCtx = new AudioCtx();
-        }
-        if (audioCtx.state === "suspended") {
-            audioCtx.resume().catch(() => { });
-        }
-        return audioCtx;
-    }
-
-    function playTone(freq, duration, type = "triangle", volume = 0.08, delay = 0, slideTo = null) {
-        if (!enabled) return;
-        const ac = ensureContext();
-        if (!ac || !freq) return;
-
-        const now = ac.currentTime + delay;
-        const osc = ac.createOscillator();
-        const gain = ac.createGain();
-
-        osc.type = type;
-        osc.frequency.setValueAtTime(freq, now);
-        if (slideTo) {
-            osc.frequency.exponentialRampToValueAtTime(Math.max(20, slideTo), now + duration);
-        }
-
-        gain.gain.setValueAtTime(0.0001, now);
-        gain.gain.linearRampToValueAtTime(volume, now + 0.012);
-        gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
-
-        osc.connect(gain);
-        gain.connect(ac.destination);
-
-        osc.start(now);
-        osc.stop(now + duration + 0.02);
-    }
-
-    function tickBgm() {
-        if (!enabled) return;
-        const ac = ensureContext();
-        if (!ac || ac.state !== "running") return;
-
-        const freq = melody[noteIndex % melody.length];
-        noteIndex += 1;
-        if (freq > 0) {
-            playTone(freq, 0.16, "sine", 0.024, 0);
-        }
-    }
-
-    function startBgm() {
-        if (bgmTimer) return;
-        bgmTimer = setInterval(tickBgm, 210);
-    }
-
-    function unlock() {
-        ensureContext();
-        startBgm();
-    }
-
-    return {
-        unlock,
-        isEnabled() {
-            return enabled;
-        },
-        toggle() {
-            enabled = !enabled;
-            if (enabled) {
-                unlock();
-                playTone(587.33, 0.1, "triangle", 0.08, 0, 783.99);
-            }
-            return enabled;
-        },
-        jump(isWallJump = false) {
-            unlock();
-            if (isWallJump) {
-                playTone(360, 0.11, "triangle", 0.08, 0, 680);
-            } else {
-                playTone(280, 0.12, "sine", 0.09, 0, 560);
-            }
-        },
-        spring() {
-            unlock();
-            playTone(240, 0.18, "sine", 0.11, 0, 880);
-        },
-        bread() {
-            unlock();
-            playTone(587.33, 0.09, "triangle", 0.09, 0);
-            playTone(880.00, 0.14, "triangle", 0.09, 0.07);
-        },
-        hurt() {
-            unlock();
-            playTone(240, 0.14, "sawtooth", 0.07, 0, 110);
-            playTone(150, 0.18, "sawtooth", 0.06, 0.1, 75);
-        },
-        win() {
-            unlock();
-            playTone(523.25, 0.11, "triangle", 0.09, 0);
-            playTone(659.25, 0.11, "triangle", 0.09, 0.09);
-            playTone(783.99, 0.11, "triangle", 0.09, 0.18);
-            playTone(1046.50, 0.25, "triangle", 0.1, 0.27);
-        },
-        plank() {
-            unlock();
-            playTone(420, 0.08, "square", 0.04, 0, 520);
-        }
-    };
-})();
-
-window.addEventListener("pointerdown", () => soundSystem.unlock(), { once: false, passive: true });
-window.addEventListener("keydown", () => soundSystem.unlock(), { once: false, passive: true });
-
 const CLAN_CONFIG = {
     createCostBreads: 5,
     maxTagLength: 5,
@@ -659,29 +532,6 @@ const refreshNequiAdminBtn = document.getElementById("refreshNequiAdminBtn");
 const closeNequiAdminBtn = document.getElementById("closeNequiAdminBtn");
 
 let pendingNequiOrdersState = [];
-
-// --- Botón de Sonido / Música junto a Clanes ---
-function ensureSoundToggleButton() {
-    if (document.getElementById("toggleSoundBtn")) return;
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.id = "toggleSoundBtn";
-    btn.textContent = soundSystem.isEnabled() ? "🔊 Sonido" : "🔇 Mute";
-    btn.title = "Activar o silenciar música y efectos de sonido";
-
-    const clansBtn = document.getElementById("openClansBtn");
-    if (clansBtn && clansBtn.parentNode) {
-        clansBtn.insertAdjacentElement("afterend", btn);
-    } else if (openRankingBtn && openRankingBtn.parentNode) {
-        openRankingBtn.insertAdjacentElement("afterend", btn);
-    }
-
-    btn.addEventListener("click", () => {
-        const active = soundSystem.toggle();
-        btn.textContent = active ? "🔊 Sonido" : "🔇 Mute";
-        appendSystemMessage(active ? "🔊 Música y sonidos activados." : "🔇 Música y sonidos silenciados.");
-    });
-}
 
 // --- Estado del Sistema de Clanes ---
 let clansRegistry = [];
@@ -4264,7 +4114,6 @@ function placeGuidePlank(worldX, worldY) {
     };
 
     addGuidePlankToWorld(plank);
-    soundSystem.plank();
 
     if (socket && socket.readyState === WebSocket.OPEN) {
         socket.send(
@@ -4600,7 +4449,6 @@ function updateMovingPlatforms() {
 }
 
 function respawnPlayer(reason = "¡Golpe en zona de peligro! Volviste al inicio.") {
-    soundSystem.hurt();
     roundDeaths += 1;
     player.x = activeSpawnPoint.x;
     player.y = activeSpawnPoint.y;
@@ -4729,7 +4577,6 @@ loadClansCache();
 loadCustomMapsCache();
 ensureEditorBarUi();
 ensureTopClansButton();
-ensureSoundToggleButton();
 ensureClanModalUi();
 updateHudSummary();
 renderRoster();
@@ -4930,7 +4777,6 @@ try {
         } else if (msg.type === "plank_placed") {
             if (msg.plank) {
                 addGuidePlankToWorld(msg.plank);
-                soundSystem.plank();
             }
         } else if (msg.type === "player_joined") {
             if (msg.player && msg.player.id !== mySocketId) {
@@ -4974,7 +4820,6 @@ try {
             appendChatMessage(msg.senderName, msg.senderColor, msg.text);
             setPlayerBubble(msg.senderId, msg.text, 4);
         } else if (msg.type === "round_won") {
-            soundSystem.win();
             if (loggedInAccount) {
                 if (msg.account && msg.winnerId === mySocketId) {
                     profile.firsts = Number(msg.account.firsts) || 0;
@@ -5268,10 +5113,6 @@ function stepRunner(runner, controls, dt) {
         runner.wallTouchReady = false;
         runner.wallCoyoteTimer = 0;
 
-        if (runner === player) {
-            soundSystem.jump(false);
-        }
-
         spawnParticles(
             runner.x + runner.width / 2,
             runner.y + runner.height,
@@ -5310,10 +5151,6 @@ function stepRunner(runner, controls, dt) {
         runner.wallCoyoteTimer = 0;
         runner.jumpBufferTimer = 0;
         runner.standingPlatform = null;
-
-        if (runner === player) {
-            soundSystem.jump(true);
-        }
 
         spawnParticles(
             runner.x + runner.width / 2,
@@ -5387,9 +5224,6 @@ function stepRunner(runner, controls, dt) {
             runner.vy = -bounceVel;
             runner.onGround = false;
             runner.standingPlatform = null;
-            if (runner === player) {
-                soundSystem.spring();
-            }
         }
     }
 
@@ -5401,7 +5235,6 @@ function stepRunner(runner, controls, dt) {
         runner.hasGem = true;
         if (runner === player && !breadCollectedThisRound) {
             breadCollectedThisRound = true;
-            soundSystem.bread();
             profile.breads = (Number(profile.breads) || 0) + 1;
             saveProfile();
             if (socket && socket.readyState === WebSocket.OPEN && loggedInAccount) {
@@ -5558,7 +5391,6 @@ function update(dt) {
 
     if (!claimedThisRound && player.hasGem && overlaps(player, goal)) {
         claimedThisRound = true;
-        soundSystem.win();
         spawnParticles(
             goal.x + goal.width / 2,
             goal.y + goal.height / 2,
@@ -6226,819 +6058,647 @@ const GAME_COMMANDS = [
     {
         cmd: "/sala",
         usage: "/sala <nombre>",
-        desc: "Cambia de sala rápidamente (ej. /sala sala-2 o /sala sprint)."
+        desc: "Cambia de sala al instante desde el chat (ej. /sala sala-1 o /sala sala-2)."
     },
     {
-        cmd: "/c",
-        usage: "/c <mensaje>",
-        desc: "Envía un mensaje directo al chat de tu clan."
+        cmd: "/reiniciar",
+        usage: "/reiniciar",
+        desc: "Reinicia tu posición al inicio de la ronda actual."
     },
     {
-        cmd: "/respawn",
-        usage: "/respawn",
-        desc: "Regresa tu perrito al punto de inicio del mapa actual."
+        cmd: "/limpiar",
+        usage: "/limpiar",
+        desc: "Limpia tu ventana local de mensajes del chat."
     },
     {
         cmd: "/ayuda",
         usage: "/ayuda",
-        desc: "Lista todos los comandos disponibles en el chat del juego."
+        desc: "Lista los comandos en el chat o abre la pestaña de Comandos."
     }
 ];
 
-const commandRuntimeState = {
+const commandState = {
     showFps: false,
-    fpsValue: 60,
-    fpsFrames: 0,
-    fpsAccum: 0,
-    focusPlayerName: "",
-    showOtherPlayers: true
+    hideOthers: false,
+    watchTarget: ""
 };
 
-function matchesFocusedPlayerName(remote, queryLower) {
-    if (!queryLower || !remote) return false;
-    const rName = String(remote.name || "").toLowerCase();
-    const rId = String(remote.id || "").toLowerCase();
-    return rName === queryLower || rName.includes(queryLower) || rId === queryLower;
-}
+let fpsFrameCount = 0;
+let currentFpsValue = 60;
 
-function executeGameCommand(rawInputText) {
-    const trimmed = String(rawInputText || "").trim();
-    if (!trimmed.startsWith("/")) return false;
+function executeSlashCommand(rawInput) {
+    const trimmed = String(rawInput || "").trim();
+    const parts = trimmed.slice(1).trim().split(/\s+/);
+    const name = (parts[0] || "").toLowerCase();
+    const arg = parts.slice(1).join(" ").trim();
 
-    const spaceIdx = trimmed.indexOf(" ");
-    const cmdName = (spaceIdx === -1 ? trimmed : trimmed.slice(0, spaceIdx)).toLowerCase();
-    const argText = (spaceIdx === -1 ? "" : trimmed.slice(spaceIdx + 1)).trim();
-
-    if (cmdName === "/fps") {
-        commandRuntimeState.showFps = !commandRuntimeState.showFps;
+    if (name === "fps") {
+        commandState.showFps = !commandState.showFps;
         appendSystemMessage(
-            commandRuntimeState.showFps
-                ? "📊 Contador de FPS activado (/fps para ocultar)."
-                : "📊 Contador de FPS ocultado."
+            commandState.showFps ? "📊 Contador de FPS activado (/fps)." : "📊 Contador de FPS ocultado."
         );
         return true;
     }
 
-    if (cmdName === "/ver") {
-        if (!argText) {
-            commandRuntimeState.focusPlayerName = "";
-            appendSystemMessage("👁️ Modo /ver desactivado: todos los jugadores se ven normal.");
+    if (name === "ver") {
+        if (!arg) {
+            commandState.watchTarget = "";
+            appendSystemMessage("👁️ Modo /ver desactivado: todos los jugadores vuelven a verse normal.");
             return true;
         }
-        commandRuntimeState.focusPlayerName = argText.toLowerCase();
-        appendSystemMessage(`👁️ Resaltando jugador "${argText}" (/ver sin nombre para restaurar).`);
+        commandState.watchTarget = arg.toLowerCase();
+        commandState.hideOthers = false;
+        appendSystemMessage(
+            `👁️ Enfocado en "${arg}": los demás jugadores se ven semitransparentes para facilitar la lectura.`
+        );
         return true;
     }
 
-    if (cmdName === "/jugadores") {
-        const modeArg = argText.toLowerCase();
-        if (modeArg === "off" || modeArg === "ocultar" || modeArg === "false" || modeArg === "0") {
-            commandRuntimeState.showOtherPlayers = false;
-            appendSystemMessage("👻 Demás jugadores ocultos en el mapa (/jugadores on para mostrar).");
-        } else if (modeArg === "on" || modeArg === "mostrar" || modeArg === "true" || modeArg === "1" || !modeArg) {
-            commandRuntimeState.showOtherPlayers = true;
-            appendSystemMessage("🐕 Demás jugadores visibles nuevamente en el mapa.");
+    if (name === "jugadores") {
+        const mode = arg.toLowerCase();
+        if (mode === "off" || mode === "ocultar" || mode === "no") {
+            commandState.hideOthers = true;
+            appendSystemMessage("👻 Otros jugadores ocultos (/jugadores off).");
+        } else if (mode === "on" || mode === "mostrar" || mode === "si") {
+            commandState.hideOthers = false;
+            appendSystemMessage("👥 Otros jugadores visibles (/jugadores on).");
         } else {
-            appendSystemMessage("Uso correcto: /jugadores on  o  /jugadores off");
+            commandState.hideOthers = !commandState.hideOthers;
+            appendSystemMessage(
+                commandState.hideOthers
+                    ? "👻 Otros jugadores ocultos (/jugadores off)."
+                    : "👥 Otros jugadores visibles (/jugadores on)."
+            );
         }
         return true;
     }
 
-    if (cmdName === "/sala") {
-        if (!argText) {
-            appendSystemMessage(`Estás en [${currentRoom}]. Uso: /sala <nombre>`);
+    if (name === "sala") {
+        if (!arg) {
+            appendSystemMessage("Uso: /sala <nombre> (ejemplo: /sala sala-2).");
             return true;
         }
-        requestJoinRoom(argText);
+        appendSystemMessage(`🚪 Cambiando a la sala "${arg}"...`);
+        requestJoinRoom(arg);
         return true;
     }
 
-    if (cmdName === "/c") {
-        if (!argText) {
-            appendSystemMessage("Uso correcto: /c <tu mensaje para el clan>");
+    if (name === "reiniciar") {
+        if (editorActive) {
+            appendSystemMessage("Sal del editor de mapas antes de usar /reiniciar.");
             return true;
         }
-        sendClanChatMessage(argText);
+        loadMap(currentMapIndex, "Ronda reiniciada con /reiniciar.");
+        appendSystemMessage("🔄 Posición reiniciada al inicio.");
         return true;
     }
 
-    if (cmdName === "/respawn") {
-        respawnPlayer("🔄 Regresaste al punto de inicio con /respawn.");
+    if (name === "limpiar") {
+        if (chatMessages) chatMessages.innerHTML = "";
+        appendSystemMessage("🧹 Chat limpiado.");
         return true;
     }
 
-    if (cmdName === "/ayuda" || cmdName === "/help" || cmdName === "/comandos") {
-        appendSystemMessage("📜 Comandos disponibles (7):");
-        for (const item of GAME_COMMANDS) {
-            appendSystemMessage(`• ${item.usage} — ${item.desc}`);
-        }
+    if (name === "ayuda" || name === "comandos") {
+        const listText = GAME_COMMANDS.map((c) => `${c.usage}: ${c.desc}`).join(" | ");
+        appendSystemMessage(`📜 Comandos: ${listText}`);
+        const cmdModal = document.getElementById("commandsTabModal");
+        if (cmdModal) cmdModal.classList.add("open");
         return true;
     }
 
-    appendSystemMessage(`Comando desconocido "${cmdName}". Escribe /ayuda para ver los 7 comandos.`);
+    appendSystemMessage(`❓ Comando "/${name}" no reconocido. Escribe /ayuda o abre la pestaña Comandos.`);
     return true;
 }
 
-function ensureCommandsTabAndModalUi() {
-    if (!document.getElementById("commandsTabSystemStyle")) {
+function ensureCommandsTabUi() {
+    const existingBtn = document.getElementById("openCommandsTabBtn");
+    if (existingBtn) existingBtn.remove();
+
+    if (!document.getElementById("commandsTabFeatureStyle")) {
         const style = document.createElement("style");
-        style.id = "commandsTabSystemStyle";
+        style.id = "commandsTabFeatureStyle";
         style.textContent = `
-          #commandsTabBtn {
-            padding: 6px 10px;
-            border-radius: 7px;
-            border: 1px solid #334155;
-            background: #1e293b;
-            color: #7dd3fc;
-            font-size: 12px;
-            font-weight: 700;
-            cursor: pointer;
-            white-space: nowrap;
-          }
-          #commandsTabBtn:hover {
-            background: #283548;
-            border-color: #38bdf8;
-          }
-          #commandsTabModal {
+          .cmd-tab-modal {
             display: none;
             position: fixed;
             inset: 0;
-            background: rgba(2, 6, 23, 0.82);
-            z-index: 10002;
+            background: rgba(2, 6, 23, 0.78);
+            z-index: 10000;
             align-items: center;
             justify-content: center;
             padding: 16px;
           }
-          #commandsTabModal.open {
+          .cmd-tab-modal.open {
             display: flex;
           }
-          .cmd-modal-card {
-            width: min(560px, 95vw);
-            max-height: 85vh;
+          .cmd-tab-card {
+            width: min(560px, 96vw);
+            max-height: 82vh;
             overflow-y: auto;
             background: #0f172a;
             border: 1px solid #334155;
             border-radius: 12px;
             padding: 16px;
             color: #f8fafc;
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+          }
+          .cmd-tab-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 12px;
+            padding-bottom: 8px;
+            border-bottom: 1px solid #1e293b;
+          }
+          .cmd-item-row {
             display: flex;
             flex-direction: column;
-            gap: 10px;
-            box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+            gap: 4px;
+            padding: 10px 12px;
+            margin-bottom: 8px;
+            border-radius: 8px;
+            background: #1e293b;
+            border: 1px solid #334155;
           }
-          .cmd-modal-header {
+          .cmd-item-top {
             display: flex;
             align-items: center;
             justify-content: space-between;
             gap: 8px;
-            padding-bottom: 8px;
-            border-bottom: 1px solid #1e293b;
-          }
-          .cmd-item-card {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 10px;
-            padding: 9px 11px;
-            border-radius: 8px;
-            background: #1e293b;
-            border: 1px solid #334155;
-            font-size: 12px;
+            flex-wrap: wrap;
           }
           .cmd-syntax {
-            display: inline-block;
             font-family: monospace;
+            font-size: 13px;
             font-weight: 700;
-            color: #fde047;
+            color: #38bdf8;
             background: #0f172a;
-            padding: 2px 7px;
-            border-radius: 5px;
-            border: 1px solid #334155;
-            margin-bottom: 4px;
+            padding: 2px 8px;
+            border-radius: 6px;
+            border: 1px solid #1e3a5f;
+          }
+          .cmd-run-btn {
+            padding: 4px 9px;
+            font-size: 11px;
+            font-weight: 600;
+            border-radius: 6px;
+            border: 1px solid #0284c7;
+            background: #0369a1;
+            color: #f8fafc;
+            cursor: pointer;
+          }
+          .cmd-run-btn:hover {
+            background: #0284c7;
+          }
+          .cmd-desc {
+            font-size: 12px;
+            color: #cbd5e1;
+            line-height: 1.4;
           }
         `;
         document.head.appendChild(style);
     }
 
-    if (chatForm && !document.getElementById("commandsTabBtn")) {
-        const cmdBtn = document.createElement("button");
-        cmdBtn.type = "button";
-        cmdBtn.id = "commandsTabBtn";
-        cmdBtn.textContent = "Comandos";
-        cmdBtn.title = "Ver pestaña de comandos del juego";
+    if (chatForm) {
+        const sendBtn = chatForm.querySelector('button[type="submit"]');
+        const tabBtn = document.createElement("button");
+        tabBtn.type = "button";
+        tabBtn.id = "openCommandsTabBtn";
+        tabBtn.textContent = "Comandos";
 
-        const submitBtn = chatForm.querySelector('button[type="submit"]');
-        if (submitBtn && submitBtn.parentNode === chatForm) {
-            submitBtn.insertAdjacentElement("afterend", cmdBtn);
+        if (sendBtn && sendBtn.parentNode) {
+            sendBtn.insertAdjacentElement("afterend", tabBtn);
         } else {
-            chatForm.appendChild(cmdBtn);
+            chatForm.appendChild(tabBtn);
         }
 
-        cmdBtn.addEventListener("click", () => {
-            openCommandsTabModal();
+        tabBtn.addEventListener("click", () => {
+            const cmdModal = document.getElementById("commandsTabModal");
+            if (cmdModal) cmdModal.classList.add("open");
         });
     }
 
     if (!document.getElementById("commandsTabModal")) {
         const modal = document.createElement("div");
         modal.id = "commandsTabModal";
-        modal.innerHTML = `
-          <div class="cmd-modal-card">
-            <div class="cmd-modal-header">
-              <strong style="font-size:14px;">⌨️ Comandos del Juego (7)</strong>
-              <button type="button" id="closeCommandsTabBtn" class="studio-btn">Cerrar</button>
-            </div>
-            <div style="font-size:11px;color:#94a3b8;">
-              Haz clic en <strong>Usar</strong> para poner el comando en el chat o en <strong>Ejecutar</strong> para correrlo al instante.
-            </div>
-            <div id="commandsTabList" style="display:flex;flex-direction:column;gap:7px;"></div>
-          </div>
-        `;
-        document.body.appendChild(modal);
+        modal.className = "cmd-tab-modal";
 
-        modal.addEventListener("click", (e) => {
-            if (e.target === modal) modal.classList.remove("open");
-        });
+        const card = document.createElement("div");
+        card.className = "cmd-tab-card";
 
-        document.getElementById("closeCommandsTabBtn").addEventListener("click", () => {
+        const header = document.createElement("div");
+        header.className = "cmd-tab-header";
+
+        const title = document.createElement("strong");
+        title.textContent = "Comandos disponibles (7)";
+        title.style.fontSize = "15px";
+
+        const closeBtn = document.createElement("button");
+        closeBtn.type = "button";
+        closeBtn.textContent = "Cerrar";
+        closeBtn.className = "studio-btn";
+        closeBtn.addEventListener("click", () => {
             modal.classList.remove("open");
         });
 
-        const listEl = modal.querySelector("#commandsTabList");
+        header.appendChild(title);
+        header.appendChild(closeBtn);
+        card.appendChild(header);
+
         for (const item of GAME_COMMANDS) {
             const row = document.createElement("div");
-            row.className = "cmd-item-card";
+            row.className = "cmd-item-row";
 
-            const info = document.createElement("div");
-            info.innerHTML = `<div class="cmd-syntax">${item.usage}</div><div style="color:#cbd5e1;">${item.desc}</div>`;
+            const top = document.createElement("div");
+            top.className = "cmd-item-top";
 
-            const actions = document.createElement("div");
-            actions.className = "studio-controls-group";
-
-            const fillBtn = document.createElement("button");
-            fillBtn.type = "button";
-            fillBtn.className = "studio-btn";
-            fillBtn.textContent = "Usar";
-            fillBtn.addEventListener("click", () => {
-                modal.classList.remove("open");
-                if (chatInput) {
-                    chatInput.value = `${item.cmd} `;
-                    chatInput.focus();
-                }
-            });
+            const syntax = document.createElement("span");
+            syntax.className = "cmd-syntax";
+            syntax.textContent = item.usage;
 
             const runBtn = document.createElement("button");
             runBtn.type = "button";
-            runBtn.className = "studio-btn primary";
-            runBtn.textContent = "Ejecutar";
+            runBtn.className = "cmd-run-btn";
+            runBtn.textContent = "Probar";
             runBtn.addEventListener("click", () => {
-                modal.classList.remove("open");
-                if (item.cmd === "/sala" || item.cmd === "/c" || item.cmd === "/ver") {
+                if (item.cmd === "/ver" || item.cmd === "/sala") {
                     if (chatInput) {
                         chatInput.value = `${item.cmd} `;
                         chatInput.focus();
                     }
+                    modal.classList.remove("open");
                     return;
                 }
-                executeGameCommand(item.cmd);
+                executeSlashCommand(item.cmd);
+                modal.classList.remove("open");
             });
 
-            actions.appendChild(fillBtn);
-            actions.appendChild(runBtn);
+            top.appendChild(syntax);
+            top.appendChild(runBtn);
 
-            row.appendChild(info);
-            row.appendChild(actions);
-            listEl.appendChild(row);
-        }
-    }
-}
+            const desc = document.createElement("div");
+            desc.className = "cmd-desc";
+            desc.textContent = item.desc;
 
-function openCommandsTabModal() {
-    ensureCommandsTabAndModalUi();
-    const modal = document.getElementById("commandsTabModal");
-    if (modal) modal.classList.add("open");
-}
-
-function drawRemoteRunnersWithCommandFilters() {
-    if (!ctx) return;
-    if (!commandRuntimeState.showOtherPlayers) return;
-
-    const focusQuery = commandRuntimeState.focusPlayerName;
-
-    for (const remote of remotePlayers.values()) {
-        if (!focusQuery) {
-            drawDogRunner(remote);
-            continue;
+            row.appendChild(top);
+            row.appendChild(desc);
+            card.appendChild(row);
         }
 
-        const isMatched = matchesFocusedPlayerName(remote, focusQuery);
-        ctx.save();
-        ctx.globalAlpha = isMatched ? 1.0 : 0.22;
-        drawDogRunner(remote);
-        ctx.restore();
+        modal.appendChild(card);
+        modal.addEventListener("click", (e) => {
+            if (e.target === modal) modal.classList.remove("open");
+        });
+        document.body.appendChild(modal);
     }
-}
 
-function drawFpsOverlayIfEnabled(dt) {
-    commandRuntimeState.fpsFrames += 1;
-    commandRuntimeState.fpsAccum += Math.max(0, dt || 0);
-    if (commandRuntimeState.fpsAccum >= 0.4) {
-        commandRuntimeState.fpsValue = Math.max(
-            1,
-            Math.round(commandRuntimeState.fpsFrames / commandRuntimeState.fpsAccum)
+    if (chatForm && chatInput && !chatForm.dataset.slashCommandBound) {
+        chatForm.dataset.slashCommandBound = "true";
+        chatForm.addEventListener(
+            "submit",
+            (e) => {
+                const raw = chatInput.value.trim();
+                if (raw.startsWith("/")) {
+                    e.preventDefault();
+                    e.stopImmediatePropagation();
+                    executeSlashCommand(raw);
+                    chatInput.value = "";
+                    chatInput.blur();
+                }
+            },
+            true
         );
-        commandRuntimeState.fpsFrames = 0;
-        commandRuntimeState.fpsAccum = 0;
     }
-
-    if (!commandRuntimeState.showFps || !ctx || !canvas) return;
-
-    ctx.save();
-    const label = `FPS: ${commandRuntimeState.fpsValue}`;
-    ctx.font = "bold 12px monospace";
-    const boxW = ctx.measureText(label).width + 16;
-    const boxH = 22;
-    const x = canvas.width - boxW - 12;
-    const y = 10;
-
-    ctx.fillStyle = "rgba(15, 23, 42, 0.88)";
-    ctx.fillRect(x, y, boxW, boxH);
-    ctx.strokeStyle = "#22c55e";
-    ctx.lineWidth = 1.2;
-    ctx.strokeRect(x, y, boxW, boxH);
-
-    ctx.fillStyle = "#4ade80";
-    ctx.textAlign = "center";
-    ctx.fillText(label, x + boxW / 2, y + 15);
-    ctx.restore();
 }
 
-ensureCommandsTabAndModalUi();
-
-if (chatForm && chatInput && !chatForm.dataset.commandsHooked) {
-    chatForm.dataset.commandsHooked = "1";
-    chatForm.addEventListener(
-        "submit",
-        (e) => {
-            const rawVal = chatInput.value.trim();
-            if (!rawVal.startsWith("/")) return;
-            e.preventDefault();
-            e.stopImmediatePropagation();
-            executeGameCommand(rawVal);
-            chatInput.value = "";
-            chatInput.blur();
-        },
-        true
-    );
+function shouldRenderRemotePlayer(remote) {
+    if (!remote) return false;
+    if (commandState.hideOthers) return false;
+    return true;
 }
 
-const _originalDraw = draw;
-draw = function patchedDrawWithCommands(dtForFps = 1 / 60) {
-    if (!ctx || !canvas) return;
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
+function getRemotePlayerAlpha(remote) {
+    if (!commandState.watchTarget) return 1;
+    const rName = String(remote.name || "").toLowerCase();
+    return rName.includes(commandState.watchTarget) ? 1 : 0.24;
+}
 
-    const activeSolids = editorActive && editorDraft ? editorDraft.solids : solids;
-    const activeHazards = editorActive && editorDraft ? editorDraft.hazards : hazards;
-    const activeSprings = editorActive && editorDraft ? editorDraft.springs : springs;
-    const activeGoal = editorActive && editorDraft ? editorDraft.goal : goal;
-    const activeGem = editorActive && editorDraft ? editorDraft.gem : gem;
+(function patchDrawForCommands() {
+    if (typeof draw !== "function" || draw._commandsPatched) return;
+    const originalDraw = draw;
 
-    for (const block of activeSolids) {
-        drawMaterialBlock(block);
-    }
+    draw = function patchedDraw() {
+        fpsFrameCount += 1;
 
-    for (const plat of movingPlatforms) {
-        drawMaterialBlock(plat);
-    }
-
-    for (const plank of guidePlanks) {
-        ctx.globalAlpha = Math.max(0.25, plank.life / plank.maxLife);
-        ctx.fillStyle = "#0284c7";
-        ctx.fillRect(plank.x, plank.y, plank.width, plank.height);
-        ctx.fillStyle = "#7dd3fc";
-        ctx.fillRect(plank.x + 3, plank.y + 3, plank.width - 6, 4);
-    }
-    ctx.globalAlpha = 1;
-
-    for (const sp of activeSprings) {
-        drawSpringPad(sp);
-    }
-
-    for (const h of activeHazards) {
-        drawHazardZone(h);
-    }
-
-    drawDogHouseGoal(activeGoal, Boolean(player.hasGem));
-
-    if (!player.hasGem) {
-        drawBreadShape(activeGem.x, activeGem.y, activeGem.width, activeGem.height);
-    }
-
-    for (const p of particles) {
-        ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
-        ctx.fillStyle = p.color;
-        ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
-    }
-    ctx.globalAlpha = 1;
-
-    drawRemoteRunnersWithCommandFilters();
-    drawDogRunner(player);
-
-    drawEditorPreviewOverlay();
-
-    const timeText =
-        currentMode.roundLimit !== null
-            ? `Restante: ${Math.max(0, currentMode.roundLimit - roundTime).toFixed(2)}s`
-            : `Tiempo: ${roundTime.toFixed(2)}s`;
-
-    ctx.fillStyle = "#a8dadc";
-    ctx.font = "13px sans-serif";
-    ctx.fillText(
-        `${netStatus} [${currentRoom} • ${currentMode.label}]  |  ${timeText}  |  Caídas: ${roundDeaths}  —  ${statusMessage}  (R: reiniciar)`,
-        14,
-        24
-    );
-
-    drawFpsOverlayIfEnabled(dtForFps);
-};
-
-// --- Animación en vivo de Perritos + Casita + Pan dentro del Modal de Inicio de Sesión ---
-const loginAnimRuntime = (() => {
-    let animCanvas = null;
-    let animCtx = null;
-    let rafId = null;
-    let lastTs = 0;
-    let simTime = 0;
-    let uiInjected = false;
-
-    const sceneW = 680;
-    const sceneH = 148;
-    const groundY = 122;
-
-    const dogs = [
-        {
-            name: "Cris",
-            color: "#b46535",
-            hat: "crown",
-            equippedAccessory: "aura_gold",
-            clanTag: "PAN",
-            equippedTitle: "Velocista de Sala",
-            firsts: 80,
-            x: 70,
-            y: groundY - 28,
-            vx: 112,
-            vy: 0,
-            facing: 1,
-            onGround: true,
-            hasGem: false,
-            isClimbing: false,
-            width: 28,
-            height: 28,
-            runCycle: 0,
-            runSpeedFactor: 1,
-            idleCycle: 0,
-            jumpTimer: 1.1,
-            bubbleText: "¡A por el First!",
-            bubbleTimer: 2.6
-        },
-        {
-            name: "Camilo",
-            color: "#4cc9f0",
-            hat: "visor",
-            equippedAccessory: "none",
-            clanTag: "HSR",
-            equippedTitle: "Escalador Experto",
-            firsts: 160,
-            x: 165,
-            y: groundY - 28,
-            vx: 96,
-            vy: 0,
-            facing: 1,
-            onGround: true,
-            hasGem: false,
-            isClimbing: false,
-            width: 28,
-            height: 28,
-            runCycle: 1.4,
-            runSpeedFactor: 0.9,
-            idleCycle: 1.2,
-            jumpTimer: 1.85,
-            bubbleText: "Listo en la sala",
-            bubbleTimer: 2.2
-        },
-        {
-            name: "Nube",
-            color: "#f472b6",
-            hat: "halo",
-            equippedAccessory: "none",
-            clanTag: "",
-            equippedTitle: "Saltador Constante",
-            firsts: 20,
-            x: 255,
-            y: groundY - 28,
-            vx: -88,
-            vy: 0,
-            facing: -1,
-            onGround: true,
-            hasGem: false,
-            isClimbing: false,
-            width: 28,
-            height: 28,
-            runCycle: 2.5,
-            runSpeedFactor: 0.85,
-            idleCycle: 2.4,
-            jumpTimer: 1.45,
-            bubbleText: "",
-            bubbleTimer: 0
-        }
-    ];
-
-    const breadPos = { x: 430, y: 84, width: 22, height: 15 };
-    const housePos = { x: 585, y: groundY - 46, width: 38, height: 46 };
-    let breadCooldown = 0;
-
-    function ensureStylesAndCanvas() {
-        if (!authModal) return false;
-
-        if (!document.getElementById("loginLiveStageStyle")) {
-            const style = document.createElement("style");
-            style.id = "loginLiveStageStyle";
-            style.textContent = `
-              #loginLiveStageWrap {
-                margin: 10px 0 12px 0;
-                padding: 8px;
-                border-radius: 10px;
-                background: linear-gradient(180deg, #0b1324 0%, #111c33 72%, #17253b 100%);
-                border: 1px solid #293b59;
-                box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
-              }
-              #loginLiveCanvas {
-                display: block;
-                width: 100%;
-                height: auto;
-                aspect-ratio: ${sceneW} / ${sceneH};
-                border-radius: 7px;
-              }
-              .login-live-caption {
-                display: flex;
-                justify-content: space-between;
-                align-items: center;
-                gap: 8px;
-                margin-top: 6px;
-                font-size: 11px;
-                color: #94a3b8;
-              }
-              .login-live-pill {
-                color: #fde047;
-                font-weight: 700;
-              }
-            `;
-            document.head.appendChild(style);
+        if (!ctx || !canvas) {
+            return originalDraw();
         }
 
-        if (!uiInjected) {
-            const wrap = document.createElement("div");
-            wrap.id = "loginLiveStageWrap";
+        const activeSolids = editorActive && editorDraft ? editorDraft.solids : solids;
+        const activeHazards = editorActive && editorDraft ? editorDraft.hazards : hazards;
+        const activeSprings = editorActive && editorDraft ? editorDraft.springs : springs;
+        const activeGoal = editorActive && editorDraft ? editorDraft.goal : goal;
+        const activeGem = editorActive && editorDraft ? editorDraft.gem : gem;
 
-            animCanvas = document.createElement("canvas");
-            animCanvas.id = "loginLiveCanvas";
-            animCanvas.width = sceneW;
-            animCanvas.height = sceneH;
-            animCtx = animCanvas.getContext("2d");
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-            const caption = document.createElement("div");
-            caption.className = "login-live-caption";
-            caption.innerHTML = `
-              <span>🐕 Perritos en carrera hacia la casita</span>
-              <span class="login-live-pill">🥖 Recoge el pan • 🏠 Gana el First</span>
-            `;
-
-            wrap.appendChild(animCanvas);
-            wrap.appendChild(caption);
-
-            const modalCard =
-                authModal.querySelector(".modal-card, .modal-content, .auth-card, .box") ||
-                authModal.firstElementChild;
-
-            if (authError && authError.parentNode) {
-                authError.parentNode.insertBefore(wrap, authError);
-            } else if (modalCard) {
-                modalCard.prepend(wrap);
-            } else {
-                authModal.appendChild(wrap);
-            }
-            uiInjected = true;
+        for (const block of activeSolids) {
+            drawMaterialBlock(block);
         }
 
-        return Boolean(animCanvas && animCtx);
-    }
-
-    function stepScene(dt) {
-        simTime += dt;
-
-        if (breadCooldown > 0) {
-            breadCooldown = Math.max(0, breadCooldown - dt);
+        for (const plat of movingPlatforms) {
+            drawMaterialBlock(plat);
         }
 
-        for (const d of dogs) {
-            d.idleCycle += dt * 4.5;
-            d.jumpTimer -= dt;
-
-            if (d.bubbleTimer > 0) {
-                d.bubbleTimer = Math.max(0, d.bubbleTimer - dt);
-                if (d.bubbleTimer === 0) d.bubbleText = "";
-            }
-
-            if (d.onGround && d.jumpTimer <= 0) {
-                d.vy = -315;
-                d.onGround = false;
-                d.jumpTimer = 1.15 + Math.random() * 1.1;
-            }
-
-            if (!d.onGround) {
-                d.vy += 920 * dt;
-                d.y += d.vy * dt;
-                if (d.y >= groundY - d.height) {
-                    d.y = groundY - d.height;
-                    d.vy = 0;
-                    d.onGround = true;
-                }
-            }
-
-            d.x += d.vx * dt;
-            if (d.x < 24) {
-                d.x = 24;
-                d.vx = Math.abs(d.vx);
-                d.facing = 1;
-            } else if (d.x > housePos.x - 16) {
-                if (d.hasGem) {
-                    d.hasGem = false;
-                    d.bubbleText = "¡First!";
-                    d.bubbleTimer = 1.6;
-                    breadCooldown = 0.6;
-                }
-                d.x = housePos.x - 16;
-                d.vx = -Math.abs(d.vx);
-                d.facing = -1;
-            }
-
-            if (
-                breadCooldown <= 0 &&
-                !d.hasGem &&
-                !dogs.some((other) => other !== d && other.hasGem) &&
-                Math.abs(d.x + d.width / 2 - (breadPos.x + breadPos.width / 2)) < 24 &&
-                Math.abs(d.y + d.height / 2 - (breadPos.y + breadPos.height / 2)) < 34
-            ) {
-                d.hasGem = true;
-                d.vx = Math.abs(d.vx);
-                d.facing = 1;
-                d.bubbleText = "¡Pan! 🥖";
-                d.bubbleTimer = 1.5;
-            }
-
-            const speedMag = Math.abs(d.vx);
-            d.runSpeedFactor = speedMag > 10 ? Math.min(1.25, speedMag / 100) : 0;
-            d.runCycle = d.onGround ? d.runCycle + dt * 14 * d.runSpeedFactor : d.runCycle;
+        for (const plank of guidePlanks) {
+            ctx.globalAlpha = Math.max(0.25, plank.life / plank.maxLife);
+            ctx.fillStyle = "#0284c7";
+            ctx.fillRect(plank.x, plank.y, plank.width, plank.height);
+            ctx.fillStyle = "#7dd3fc";
+            ctx.fillRect(plank.x + 3, plank.y + 3, plank.width - 6, 4);
         }
-    }
+        ctx.globalAlpha = 1;
 
-    function drawScene() {
-        if (!animCtx) return;
-        animCtx.clearRect(0, 0, sceneW, sceneH);
-
-        animCtx.fillStyle = "#0b1324";
-        animCtx.fillRect(0, 0, sceneW, sceneH);
-
-        animCtx.fillStyle = "#e2e8f0";
-        for (let i = 0; i < 14; i++) {
-            const sx = ((i * 53 + Math.floor(simTime * 6)) % (sceneW - 20)) + 10;
-            const sy = 14 + ((i * 29) % 52);
-            animCtx.globalAlpha = 0.25 + ((i % 3) * 0.2);
-            animCtx.fillRect(sx, sy, 2, 2);
-        }
-        animCtx.globalAlpha = 1;
-
-        animCtx.fillStyle = "#334155";
-        animCtx.fillRect(365, 98, 78, 8);
-        animCtx.fillStyle = "#64748b";
-        animCtx.fillRect(367, 98, 74, 3);
-
-        animCtx.fillStyle = "#3b2618";
-        animCtx.fillRect(0, groundY, sceneW, sceneH - groundY);
-        animCtx.fillStyle = "#16a34a";
-        animCtx.fillRect(0, groundY - 3, sceneW, 5);
-
-        const bobY = Math.sin(simTime * 5) * 3;
-        if (!dogs.some((d) => d.hasGem)) {
-            drawBreadShapeOnContext(
-                animCtx,
-                breadPos.x,
-                breadPos.y + bobY,
-                breadPos.width,
-                breadPos.height
-            );
+        for (const sp of activeSprings) {
+            drawSpringPad(sp);
         }
 
-        const { x: hx, y: hy, width: hw, height: hh } = housePos;
-        animCtx.fillStyle = "#92400e";
-        animCtx.fillRect(hx + 3, hy + 16, hw - 6, hh - 16);
-        animCtx.fillStyle = "#ef4444";
-        animCtx.beginPath();
-        animCtx.moveTo(hx - 3, hy + 18);
-        animCtx.lineTo(hx + hw / 2, hy + 2);
-        animCtx.lineTo(hx + hw + 3, hy + 18);
-        animCtx.closePath();
-        animCtx.fill();
-        animCtx.fillStyle = "#fef08a";
-        animCtx.fillRect(hx + hw / 2 - 5, hy + hh - 14, 10, 14);
-
-        for (const d of dogs) {
-            renderDogSpriteOnContext(animCtx, d, {
-                showLabels: false,
-                showGuideOutline: false,
-                isGuide: false
-            });
-
-            if (d.hasGem) {
-                drawBreadShapeOnContext(animCtx, d.x + 4, d.y - 14, 16, 10);
-            }
-
-            if (d.bubbleTimer > 0 && d.bubbleText) {
-                animCtx.font = "bold 10px sans-serif";
-                const tw = animCtx.measureText(d.bubbleText).width;
-                const bw = tw + 10;
-                const bh = 16;
-                const bx = Math.max(4, Math.min(sceneW - bw - 4, d.x + d.width / 2 - bw / 2));
-                const by = Math.max(4, d.y - 28);
-                animCtx.fillStyle = "rgba(15, 23, 42, 0.9)";
-                animCtx.fillRect(bx, by, bw, bh);
-                animCtx.strokeStyle = "#38bdf8";
-                animCtx.lineWidth = 1;
-                animCtx.strokeRect(bx, by, bw, bh);
-                animCtx.fillStyle = "#f8fafc";
-                animCtx.textAlign = "center";
-                animCtx.fillText(d.bubbleText, bx + bw / 2, by + 11);
-                animCtx.textAlign = "left";
-            }
+        for (const h of activeHazards) {
+            drawHazardZone(h);
         }
-    }
 
-    function loop(ts) {
-        if (!authModal || !authModal.classList.contains("open")) {
-            rafId = null;
-            return;
+        drawDogHouseGoal(activeGoal, Boolean(player.hasGem));
+
+        if (!player.hasGem) {
+            drawBreadShape(activeGem.x, activeGem.y, activeGem.width, activeGem.height);
         }
-        if (!lastTs) lastTs = ts;
-        const dt = Math.min(0.05, Math.max(0.001, (ts - lastTs) / 1000));
-        lastTs = ts;
 
-        stepScene(dt);
-        drawScene();
-        rafId = requestAnimationFrame(loop);
-    }
-
-    function start() {
-        if (!ensureStylesAndCanvas()) return;
-        lastTs = performance.now();
-        drawScene();
-        if (!rafId) {
-            rafId = requestAnimationFrame(loop);
+        for (const p of particles) {
+            ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+            ctx.fillStyle = p.color;
+            ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
         }
-    }
+        ctx.globalAlpha = 1;
 
-    function stop() {
-        if (rafId) {
-            cancelAnimationFrame(rafId);
-            rafId = null;
+        for (const remote of remotePlayers.values()) {
+            if (!shouldRenderRemotePlayer(remote)) continue;
+            const alpha = getRemotePlayerAlpha(remote);
+            ctx.save();
+            ctx.globalAlpha = alpha;
+            drawDogRunner(remote);
+            ctx.restore();
         }
-    }
 
-    return { start, stop };
+        drawDogRunner(player);
+        drawEditorPreviewOverlay();
+
+        const timeText =
+            currentMode.roundLimit !== null
+                ? `Restante: ${Math.max(0, currentMode.roundLimit - roundTime).toFixed(2)}s`
+                : `Tiempo: ${roundTime.toFixed(2)}s`;
+
+        ctx.fillStyle = "#a8dadc";
+        ctx.font = "13px sans-serif";
+        ctx.fillText(
+            `${netStatus} [${currentRoom} • ${currentMode.label}]  |  ${timeText}  |  Caídas: ${roundDeaths}  —  ${statusMessage}  (R: reiniciar)`,
+            14,
+            24
+        );
+
+        if (commandState.showFps) {
+            const fpsLabel = `FPS: ${currentFpsValue}`;
+            ctx.save();
+            ctx.font = "bold 12px monospace";
+            const boxW = ctx.measureText(fpsLabel).width + 16;
+            const boxX = canvas.width - boxW - 12;
+            const boxY = 10;
+
+            ctx.fillStyle = "rgba(15, 23, 42, 0.85)";
+            ctx.fillRect(boxX, boxY, boxW, 22);
+            ctx.strokeStyle = "#38bdf8";
+            ctx.lineWidth = 1;
+            ctx.strokeRect(boxX, boxY, boxW, 22);
+
+            ctx.fillStyle = "#38bdf8";
+            ctx.fillText(fpsLabel, boxX + 8, boxY + 15);
+            ctx.restore();
+        }
+    };
+
+    draw._commandsPatched = true;
 })();
 
-if (authModal) {
-    const authObserver = new MutationObserver(() => {
-        if (authModal.classList.contains("open")) {
-            loginAnimRuntime.start();
-        } else {
-            loginAnimRuntime.stop();
-        }
-    });
-    authObserver.observe(authModal, { attributes: true, attributeFilter: ["class"] });
+setInterval(() => {
+    currentFpsValue = Math.max(1, fpsFrameCount);
+    fpsFrameCount = 0;
+}, 1000);
 
-    if (authModal.classList.contains("open")) {
-        loginAnimRuntime.start();
+ensureCommandsTabUi();
+
+// --- Fondo animado de inicio de sesión con los perritos idénticos a los del juego ---
+(function setupLoginBackground() {
+    if (!authModal) return;
+
+    if (!document.getElementById("tfdLoginStyle")) {
+        const style = document.createElement("style");
+        style.id = "tfdLoginStyle";
+        style.textContent = `
+          #authModal.open {
+            background: rgba(8, 12, 20, 0.78) !important;
+          }
+          #tfdLoginCanvas {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 0;
+            pointer-events: none;
+            display: none;
+          }
+          #authModal.open #tfdLoginCanvas {
+            display: block;
+          }
+          #authModal .modal-card,
+          #authModal .auth-card,
+          #authModal > div {
+            position: relative;
+            z-index: 1;
+          }
+        `;
+        document.head.appendChild(style);
     }
-}
 
-function gameLoop(now) {
+    let bgCanvas = document.getElementById("tfdLoginCanvas");
+    if (!bgCanvas) {
+        bgCanvas = document.createElement("canvas");
+        bgCanvas.id = "tfdLoginCanvas";
+        authModal.prepend(bgCanvas);
+    }
+
+    const bgCtx = bgCanvas.getContext("2d");
+    if (!bgCtx) return;
+
+    let width = 0;
+    let height = 0;
+
+    function resize() {
+        width = bgCanvas.width = window.innerWidth;
+        height = bgCanvas.height = window.innerHeight;
+    }
+    resize();
+    window.addEventListener("resize", resize);
+
+    const floorH = 64;
+    const palette = ["#b46535", "#4cc9f0", "#facc15", "#06d6a0", "#f472b6", "#a78bfa", "#fb923c"];
+    const hats = ["none", "crown", "cap", "antenna", "visor", "halo"];
+
+    const dogs = Array.from({ length: 5 }, (_, i) => {
+        const dir = i % 2 === 0 ? 1 : -1;
+        return {
+            x: (width * (i + 1)) / 6,
+            y: 0,
+            vx: dir * (78 + i * 14),
+            vy: 0,
+            width: 28,
+            height: 28,
+            facing: dir,
+            color: palette[i % palette.length],
+            hat: hats[i % hats.length],
+            equippedAccessory: "none",
+            onGround: true,
+            isClimbing: false,
+            hasGem: false,
+            runCycle: i * 1.4,
+            runSpeedFactor: 1,
+            idleCycle: i * 0.9,
+            jumpTimer: 1.1 + i * 0.65
+        };
+    });
+
+    const breads = Array.from({ length: 6 }, (_, i) => ({
+        x: ((i + 1) / 7) * 1200,
+        baseY: 140 + (i % 3) * 85,
+        phase: i * 1.1,
+        w: 28,
+        h: 20
+    }));
+
+    function drawMiniDogHouse(x, groundY) {
+        const w = 44;
+        const h = 54;
+        const roofH = 22;
+        const bodyTop = groundY - h + roofH - 4;
+        const bodyH = h - roofH + 4;
+
+        bgCtx.save();
+        bgCtx.fillStyle = "#15803d";
+        bgCtx.fillRect(x - 3, groundY - 4, w + 6, 5);
+
+        bgCtx.fillStyle = "#92400e";
+        bgCtx.fillRect(x + 3, bodyTop, w - 6, bodyH - 3);
+
+        bgCtx.fillStyle = "#1e1b18";
+        bgCtx.beginPath();
+        bgCtx.arc(x + w / 2, groundY - 17, 8, Math.PI, 0);
+        bgCtx.lineTo(x + w / 2 + 8, groundY - 3);
+        bgCtx.lineTo(x + w / 2 - 8, groundY - 3);
+        bgCtx.closePath();
+        bgCtx.fill();
+
+        bgCtx.fillStyle = "#b91c1c";
+        bgCtx.beginPath();
+        bgCtx.moveTo(x - 4, bodyTop + 2);
+        bgCtx.lineTo(x + w / 2, groundY - h);
+        bgCtx.lineTo(x + w + 4, bodyTop + 2);
+        bgCtx.closePath();
+        bgCtx.fill();
+        bgCtx.restore();
+    }
+
+    let prev = performance.now();
+    function loop(now) {
+        const dt = Math.min(0.05, (now - prev) / 1000);
+        prev = now;
+
+        if (authModal.classList.contains("open")) {
+            const groundY = height - floorH;
+
+            const grad = bgCtx.createLinearGradient(0, 0, 0, groundY);
+            grad.addColorStop(0, "#0b132b");
+            grad.addColorStop(1, "#1c2541");
+            bgCtx.fillStyle = grad;
+            bgCtx.fillRect(0, 0, width, groundY);
+
+            bgCtx.fillStyle = "#14532d";
+            bgCtx.fillRect(0, groundY - 6, width, 6);
+            bgCtx.fillStyle = "#6b4423";
+            bgCtx.fillRect(0, groundY, width, floorH);
+
+            drawMiniDogHouse(Math.max(40, width - 110), groundY);
+
+            for (const b of breads) {
+                const bx = (b.x % Math.max(240, width - 80)) + 20;
+                const by = b.baseY + Math.sin(now * 0.0025 + b.phase) * 10;
+                drawBreadShapeOnContext(bgCtx, bx, by, b.w, b.h);
+            }
+
+            for (const d of dogs) {
+                d.idleCycle += dt * 4.5;
+                d.jumpTimer -= dt;
+
+                if (d.onGround && d.jumpTimer <= 0) {
+                    d.vy = -440;
+                    d.onGround = false;
+                    d.jumpTimer = 1.4 + Math.random() * 1.4;
+                }
+
+                d.x += d.vx * dt;
+                if (d.x < 18) {
+                    d.x = 18;
+                    d.vx = Math.abs(d.vx);
+                    d.facing = 1;
+                } else if (d.x > width - 48) {
+                    d.x = Math.max(24, width - 48);
+                    d.vx = -Math.abs(d.vx);
+                    d.facing = -1;
+                }
+
+                if (!d.onGround) {
+                    d.vy += 1250 * dt;
+                    d.y += d.vy * dt;
+                    if (d.y >= groundY - d.height) {
+                        d.y = groundY - d.height;
+                        d.vy = 0;
+                        d.onGround = true;
+                    }
+                } else {
+                    d.y = groundY - d.height;
+                }
+
+                d.runSpeedFactor = d.onGround ? 1.05 : 0.85;
+                d.runCycle += dt * 16.5 * d.runSpeedFactor;
+
+                renderDogSpriteOnContext(bgCtx, d, {
+                    showLabels: false,
+                    showGuideOutline: false,
+                    isGuide: false
+                });
+            }
+        }
+
+        requestAnimationFrame(loop);
+    }
+
+    requestAnimationFrame(loop);
+})();
+
+function frame(now) {
     const dt = Math.min(0.05, (now - lastTime) / 1000);
     lastTime = now;
-
     update(dt);
-    draw(dt);
-
-    requestAnimationFrame(gameLoop);
+    draw();
+    requestAnimationFrame(frame);
 }
 
-requestAnimationFrame(gameLoop);
+requestAnimationFrame(frame);
