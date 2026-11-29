@@ -1,6 +1,377 @@
 const canvas = document.getElementById("game");
 const ctx = canvas ? canvas.getContext("2d") : null;
 
+// =========================================================
+// MOTOR DE MÚSICA Y EFECTOS PROCEDURAL (TRANSFORDOGS AUDIO)
+// =========================================================
+const TransforDogsAudio = (() => {
+    const STORAGE_KEY = "transfordogs_audio_prefs_v1";
+    let audioCtx = null;
+    let masterGain = null;
+    let musicGain = null;
+    let sfxGain = null;
+
+    let isPlaying = false;
+    let currentMode = "clasico"; // "clasico" | "sprint" | "guia"
+    let stepIndex = 0;
+    let timerId = null;
+
+    let prefs = {
+        musicMuted: false,
+        sfxMuted: false,
+        musicVolume: 0.24,
+        sfxVolume: 0.42
+    };
+
+    try {
+        const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
+        if (saved && typeof saved === "object") {
+            prefs = { ...prefs, ...saved };
+        }
+    } catch (_) { }
+
+    function savePrefs() {
+        try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(prefs));
+        } catch (_) { }
+    }
+
+    function ensureContext() {
+        if (!audioCtx) {
+            const AudioContextCtor = window.AudioContext || window.webkitAudioContext;
+            if (!AudioContextCtor) return null;
+            audioCtx = new AudioContextCtor();
+
+            masterGain = audioCtx.createGain();
+            masterGain.gain.value = 1.0;
+            masterGain.connect(audioCtx.destination);
+
+            musicGain = audioCtx.createGain();
+            musicGain.gain.value = prefs.musicMuted ? 0 : prefs.musicVolume;
+            musicGain.connect(masterGain);
+
+            sfxGain = audioCtx.createGain();
+            sfxGain.gain.value = prefs.sfxMuted ? 0 : prefs.sfxVolume;
+            sfxGain.connect(masterGain);
+        }
+        if (audioCtx.state === "suspended") {
+            audioCtx.resume().catch(() => { });
+        }
+        return audioCtx;
+    }
+
+    function midiToFreq(midi) {
+        return 440 * Math.pow(2, (midi - 69) / 12);
+    }
+
+    function playTone({
+        freq,
+        type = "triangle",
+        duration = 0.22,
+        gainVal = 0.25,
+        attack = 0.012,
+        release = 0.14,
+        slideTo = null,
+        targetBus = "music",
+        delay = 0
+    }) {
+        const ac = ensureContext();
+        if (!ac || !freq) return;
+
+        const now = ac.currentTime + delay;
+        const osc = ac.createOscillator();
+        const env = ac.createGain();
+
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, now);
+        if (slideTo) {
+            osc.frequency.exponentialRampToValueAtTime(Math.max(20, slideTo), now + duration);
+        }
+
+        env.gain.setValueAtTime(0.0001, now);
+        env.gain.linearRampToValueAtTime(gainVal, now + attack);
+        env.gain.exponentialRampToValueAtTime(0.0001, now + duration + release);
+
+        osc.connect(env);
+        env.connect(targetBus === "sfx" ? sfxGain : musicGain);
+
+        osc.start(now);
+        osc.stop(now + duration + release + 0.02);
+    }
+
+    const THEMES = {
+        clasico: {
+            stepMs: 230,
+            lead: [
+                72, null, 76, 79, null, 76,
+                74, null, 77, 81, null, 77,
+                76, null, 79, 83, null, 79,
+                77, 76, 74, 72, null, null,
+                72, null, 76, 84, null, 81,
+                79, null, 76, 74, null, 77,
+                76, null, 74, 71, null, 74,
+                72, null, null, null, null, null
+            ],
+            bass: [
+                48, null, 55, 48, null, 55,
+                50, null, 57, 50, null, 57,
+                52, null, 59, 52, null, 59,
+                53, null, 55, 48, null, 55,
+                48, null, 55, 57, null, 64,
+                53, null, 60, 50, null, 57,
+                55, null, 62, 55, null, 59,
+                48, null, 55, 48, null, null
+            ],
+            leadType: "sine",
+            bassType: "triangle"
+        },
+        sprint: {
+            stepMs: 145,
+            lead: [
+                76, 79, 83, 84, 83, 79, 76, 79,
+                77, 81, 84, 86, 84, 81, 77, 81,
+                79, 83, 86, 88, 86, 83, 79, 83,
+                84, null, 83, 81, 79, null, 76, null
+            ],
+            bass: [
+                48, null, 48, 55, 48, null, 55, null,
+                53, null, 53, 60, 53, null, 60, null,
+                55, null, 55, 62, 55, null, 62, null,
+                48, 52, 55, 60, 55, null, 48, null
+            ],
+            leadType: "triangle",
+            bassType: "square"
+        },
+        guia: {
+            stepMs: 260,
+            lead: [
+                69, null, 72, 76, null, 79, null, 76,
+                74, null, 72, 71, null, 69, null, null,
+                69, null, 74, 77, null, 81, null, 79,
+                76, null, 74, 72, null, 71, null, null
+            ],
+            bass: [
+                45, null, null, 52, null, null, 45, null,
+                50, null, null, 57, null, null, 50, null,
+                45, null, null, 52, null, null, 53, null,
+                52, null, null, 47, null, null, 45, null
+            ],
+            leadType: "sine",
+            bassType: "sine"
+        }
+    };
+
+    function tickSequencer() {
+        if (!isPlaying || prefs.musicMuted) return;
+        const theme = THEMES[currentMode] || THEMES.clasico;
+        const idx = stepIndex % theme.lead.length;
+
+        const leadNote = theme.lead[idx];
+        const bassNote = theme.bass[idx];
+
+        if (leadNote) {
+            playTone({
+                freq: midiToFreq(leadNote),
+                type: theme.leadType,
+                duration: currentMode === "sprint" ? 0.11 : 0.17,
+                gainVal: currentMode === "sprint" ? 0.16 : 0.22,
+                attack: 0.01,
+                release: currentMode === "guia" ? 0.28 : 0.14,
+                targetBus: "music"
+            });
+            playTone({
+                freq: midiToFreq(leadNote + 12),
+                type: "sine",
+                duration: 0.06,
+                gainVal: 0.05,
+                attack: 0.005,
+                release: 0.08,
+                targetBus: "music"
+            });
+        }
+
+        if (bassNote) {
+            playTone({
+                freq: midiToFreq(bassNote),
+                type: theme.bassType,
+                duration: 0.18,
+                gainVal: theme.bassType === "square" ? 0.07 : 0.18,
+                attack: 0.01,
+                release: 0.12,
+                targetBus: "music"
+            });
+        }
+
+        stepIndex++;
+    }
+
+    function restartLoop() {
+        if (timerId) {
+            clearInterval(timerId);
+            timerId = null;
+        }
+        if (!isPlaying) return;
+        const theme = THEMES[currentMode] || THEMES.clasico;
+        timerId = setInterval(tickSequencer, theme.stepMs);
+    }
+
+    function setMode(modeName) {
+        if (THEMES[modeName] && modeName !== currentMode) {
+            currentMode = modeName;
+            stepIndex = 0;
+            restartLoop();
+        }
+    }
+
+    function setModeFromRoom(roomName) {
+        const normalized = String(roomName || "").toLowerCase();
+        let nextMode = "clasico";
+        if (normalized.includes("sprint") || normalized === "sala-2") {
+            nextMode = "sprint";
+        } else if (normalized.includes("guia") || normalized.includes("chaman") || normalized === "sala-3") {
+            nextMode = "guia";
+        }
+        setMode(nextMode);
+    }
+
+    function startMusic(modeName) {
+        if (modeName) setMode(modeName);
+        ensureContext();
+        if (isPlaying) return;
+        isPlaying = true;
+        restartLoop();
+    }
+
+    function toggleMusicMute() {
+        prefs.musicMuted = !prefs.musicMuted;
+        if (musicGain && audioCtx) {
+            musicGain.gain.setTargetAtTime(prefs.musicMuted ? 0 : prefs.musicVolume, audioCtx.currentTime, 0.03);
+        }
+        savePrefs();
+        updateAudioButtonUI();
+        return !prefs.musicMuted;
+    }
+
+    function toggleSfxMute() {
+        prefs.sfxMuted = !prefs.sfxMuted;
+        if (sfxGain && audioCtx) {
+            sfxGain.gain.setTargetAtTime(prefs.sfxMuted ? 0 : prefs.sfxVolume, audioCtx.currentTime, 0.03);
+        }
+        savePrefs();
+        updateAudioButtonUI();
+        return !prefs.sfxMuted;
+    }
+
+    const sfx = {
+        jump() {
+            if (prefs.sfxMuted) return;
+            playTone({ freq: 260, slideTo: 520, type: "sine", duration: 0.11, gainVal: 0.22, release: 0.06, targetBus: "sfx" });
+        },
+        spring() {
+            if (prefs.sfxMuted) return;
+            playTone({ freq: 220, slideTo: 780, type: "triangle", duration: 0.18, gainVal: 0.28, release: 0.1, targetBus: "sfx" });
+        },
+        bread() {
+            if (prefs.sfxMuted) return;
+            playTone({ freq: 587.33, type: "triangle", duration: 0.08, gainVal: 0.24, release: 0.06, targetBus: "sfx", delay: 0 });
+            playTone({ freq: 880, type: "triangle", duration: 0.14, gainVal: 0.26, release: 0.12, targetBus: "sfx", delay: 0.06 });
+        },
+        plank() {
+            if (prefs.sfxMuted) return;
+            playTone({ freq: 190, slideTo: 130, type: "triangle", duration: 0.09, gainVal: 0.24, release: 0.05, targetBus: "sfx" });
+        },
+        die() {
+            if (prefs.sfxMuted) return;
+            playTone({ freq: 310, slideTo: 110, type: "sawtooth", duration: 0.24, gainVal: 0.18, release: 0.12, targetBus: "sfx" });
+        },
+        first() {
+            if (prefs.sfxMuted) return;
+            const notes = [523.25, 659.25, 783.99, 1046.5];
+            notes.forEach((n, i) => {
+                playTone({
+                    freq: n,
+                    type: "triangle",
+                    duration: i === notes.length - 1 ? 0.32 : 0.11,
+                    gainVal: 0.3,
+                    release: 0.16,
+                    targetBus: "sfx",
+                    delay: i * 0.09
+                });
+            });
+        }
+    };
+
+    let btnMusic = null;
+    let btnSfx = null;
+
+    function updateAudioButtonUI() {
+        if (btnMusic) {
+            btnMusic.textContent = prefs.musicMuted ? "🔇 Música" : "🎵 Música";
+            btnMusic.style.opacity = prefs.musicMuted ? "0.6" : "1";
+        }
+        if (btnSfx) {
+            btnSfx.textContent = prefs.sfxMuted ? "🔕 SFX" : "🔊 SFX";
+            btnSfx.style.opacity = prefs.sfxMuted ? "0.6" : "1";
+        }
+    }
+
+    function mountControls() {
+        if (document.getElementById("tdAudioControls")) return;
+        const bar = document.createElement("div");
+        bar.id = "tdAudioControls";
+        bar.style.cssText =
+            "position:fixed;top:10px;right:12px;z-index:9999;display:flex;gap:6px;font-family:inherit;";
+
+        btnMusic = document.createElement("button");
+        btnMusic.type = "button";
+        btnMusic.style.cssText =
+            "background:rgba(15,23,42,0.85);color:#f8fafc;border:1px solid rgba(148,163,184,0.35);border-radius:8px;padding:5px 9px;font-size:12px;cursor:pointer;backdrop-filter:blur(4px);";
+        btnMusic.onclick = () => {
+            ensureContext();
+            if (!isPlaying) startMusic();
+            toggleMusicMute();
+        };
+
+        btnSfx = document.createElement("button");
+        btnSfx.type = "button";
+        btnSfx.style.cssText = btnMusic.style.cssText;
+        btnSfx.onclick = () => {
+            ensureContext();
+            toggleSfxMute();
+        };
+
+        bar.appendChild(btnMusic);
+        bar.appendChild(btnSfx);
+        document.body.appendChild(bar);
+        updateAudioButtonUI();
+    }
+
+    function attachAutoStart() {
+        const unlock = () => {
+            startMusic();
+            window.removeEventListener("pointerdown", unlock);
+            window.removeEventListener("keydown", unlock);
+        };
+        window.addEventListener("pointerdown", unlock, { passive: true });
+        window.addEventListener("keydown", unlock, { passive: true });
+        if (document.readyState === "loading") {
+            document.addEventListener("DOMContentLoaded", mountControls);
+        } else {
+            mountControls();
+        }
+    }
+
+    attachAutoStart();
+
+    return {
+        startMusic,
+        setModeFromRoom,
+        toggleMusicMute,
+        toggleSfxMute,
+        sfx
+    };
+})();
+
 const STORAGE_KEY = "plataformas_profile_v1";
 const CUSTOM_MAPS_STORAGE_KEY = "plataformas_custom_maps_v1";
 const CLANS_STORAGE_KEY = "plataformas_clans_v1";
@@ -3735,6 +4106,7 @@ function resetRoomStateForSwitch(nextRoom, guideId = null) {
     currentRoom = nextRoom || "sala-1";
     currentMode = resolveModeForRoom(currentRoom);
     currentGuideId = guideId;
+    TransforDogsAudio.setModeFromRoom(currentRoom);
 
     remotePlayers.clear();
     guidePlanks = [];
@@ -4114,6 +4486,7 @@ function placeGuidePlank(worldX, worldY) {
     };
 
     addGuidePlankToWorld(plank);
+    TransforDogsAudio.sfx.plank();
 
     if (socket && socket.readyState === WebSocket.OPEN) {
         socket.send(
@@ -4474,10 +4847,12 @@ function respawnPlayer(reason = "¡Golpe en zona de peligro! Volviste al inicio.
     player.hasGem = false;
     player.stamina = player.maxStamina;
     statusMessage = reason;
+    TransforDogsAudio.sfx.die();
 }
 
 function applyWorldData(mapData, customMessage = null) {
     currentMode = resolveModeForRoom(currentRoom);
+    TransforDogsAudio.setModeFromRoom(currentRoom);
     activeSpawnPoint = { ...(mapData.spawn || { x: 80, y: 340 }) };
 
     solids = (mapData.solids || []).map((b) => ({ ...b, material: b.material || "wood" }));
@@ -4777,6 +5152,7 @@ try {
         } else if (msg.type === "plank_placed") {
             if (msg.plank) {
                 addGuidePlankToWorld(msg.plank);
+                TransforDogsAudio.sfx.plank();
             }
         } else if (msg.type === "player_joined") {
             if (msg.player && msg.player.id !== mySocketId) {
@@ -4820,6 +5196,7 @@ try {
             appendChatMessage(msg.senderName, msg.senderColor, msg.text);
             setPlayerBubble(msg.senderId, msg.text, 4);
         } else if (msg.type === "round_won") {
+            TransforDogsAudio.sfx.first();
             if (loggedInAccount) {
                 if (msg.account && msg.winnerId === mySocketId) {
                     profile.firsts = Number(msg.account.firsts) || 0;
@@ -5112,6 +5489,7 @@ function stepRunner(runner, controls, dt) {
         runner.jumpBufferTimer = 0;
         runner.wallTouchReady = false;
         runner.wallCoyoteTimer = 0;
+        if (runner === player) TransforDogsAudio.sfx.jump();
 
         spawnParticles(
             runner.x + runner.width / 2,
@@ -5151,6 +5529,7 @@ function stepRunner(runner, controls, dt) {
         runner.wallCoyoteTimer = 0;
         runner.jumpBufferTimer = 0;
         runner.standingPlatform = null;
+        if (runner === player) TransforDogsAudio.sfx.jump();
 
         spawnParticles(
             runner.x + runner.width / 2,
@@ -5224,6 +5603,7 @@ function stepRunner(runner, controls, dt) {
             runner.vy = -bounceVel;
             runner.onGround = false;
             runner.standingPlatform = null;
+            if (runner === player) TransforDogsAudio.sfx.spring();
         }
     }
 
@@ -5233,12 +5613,15 @@ function stepRunner(runner, controls, dt) {
 
     if (!runner.hasGem && overlaps(runner, gem)) {
         runner.hasGem = true;
-        if (runner === player && !breadCollectedThisRound) {
-            breadCollectedThisRound = true;
-            profile.breads = (Number(profile.breads) || 0) + 1;
-            saveProfile();
-            if (socket && socket.readyState === WebSocket.OPEN && loggedInAccount) {
-                socket.send(JSON.stringify({ type: "collect_bread" }));
+        if (runner === player) {
+            TransforDogsAudio.sfx.bread();
+            if (!breadCollectedThisRound) {
+                breadCollectedThisRound = true;
+                profile.breads = (Number(profile.breads) || 0) + 1;
+                saveProfile();
+                if (socket && socket.readyState === WebSocket.OPEN && loggedInAccount) {
+                    socket.send(JSON.stringify({ type: "collect_bread" }));
+                }
             }
         }
         statusMessage = "¡Pan recogido 🥖! Corre a la casita de perros";
@@ -5391,6 +5774,7 @@ function update(dt) {
 
     if (!claimedThisRound && player.hasGem && overlaps(player, goal)) {
         claimedThisRound = true;
+        TransforDogsAudio.sfx.first();
         spawnParticles(
             goal.x + goal.width / 2,
             goal.y + goal.height / 2,
@@ -5871,834 +6255,187 @@ function renderDogSpriteOnContext(targetCtx, runner, options = {}) {
         const ratio = runner.stamina / runner.maxStamina;
         targetCtx.fillStyle = "#0f172a";
         targetCtx.fillRect(runner.x - 2, runner.y - 42, barW, 5);
-        targetCtx.fillStyle = ratio > 0.3 ? "#06d6a0" : "#ef4444";
+        targetCtx.fillStyle = ratio > 0.35 ? "#38bdf8" : "#f97316";
         targetCtx.fillRect(runner.x - 2, runner.y - 42, barW * ratio, 5);
     }
 
-    const cx = runner.x + runner.width / 2;
-    const equippedLabel = resolveEquippedTitle(runner.equippedTitle, runner.firsts);
-    const titleY = runner.y - (hasStaminaBar ? 45 : 26);
-    const nameY = titleY - 14;
+    const equippedTitle = resolveEquippedTitle(runner.equippedTitle, runner.firsts);
+    const mythic = isMythicTitle(equippedTitle);
+    const clanPrefix = runner.clanTag ? `[${runner.clanTag}] ` : "";
+    const fullNameLabel = `${clanPrefix}${runner.name}`;
+    const centerX = runner.x + runner.width / 2;
 
+    targetCtx.font = "11px sans-serif";
     targetCtx.textAlign = "center";
+    targetCtx.fillStyle = mythic ? "#fde68a" : "#cbd5e1";
+    targetCtx.fillText(`«${equippedTitle}»`, centerX, runner.y - 16 + headBobY * 0.4);
 
-    targetCtx.fillStyle = isGuide ? "#7dd3fc" : "#f8fafc";
     targetCtx.font = "bold 12px sans-serif";
-    const clanTagPrefix = runner.clanTag ? `[${runner.clanTag}] ` : "";
-    const displayName = isGuide ? `🛡️ ${clanTagPrefix}${runner.name}` : `${clanTagPrefix}${runner.name}`;
-    targetCtx.fillText(displayName, cx, nameY);
+    targetCtx.fillStyle = mythic ? "#facc15" : "#f8fafc";
+    targetCtx.fillText(fullNameLabel, centerX, runner.y - 4 + headBobY * 0.4);
 
-    targetCtx.font = "600 11px sans-serif";
-    targetCtx.fillStyle = isMythicTitle(equippedLabel) ? "#fde68a" : "#cbd5e1";
-    targetCtx.fillText(`«${equippedLabel}»`, cx, titleY);
-
-    targetCtx.textAlign = "left";
-
-    if (runner.bubbleTimer > 0 && runner.bubbleText && canvas) {
-        targetCtx.font = "bold 12px sans-serif";
-        const textWidth = targetCtx.measureText(runner.bubbleText).width;
-        const boxW = Math.min(200, textWidth + 16);
-        const boxH = 22;
-        const boxX = Math.max(6, Math.min(canvas.width - boxW - 6, cx - boxW / 2));
-        const boxY = nameY - 34;
+    if (runner.bubbleText) {
+        targetCtx.font = "11px sans-serif";
+        const padX = 8;
+        const textW = targetCtx.measureText(runner.bubbleText).width;
+        const boxW = textW + padX * 2;
+        const boxH = 20;
+        const bx = centerX - boxW / 2;
+        const by = runner.y - topLabelOffset - boxH - (runner.hasGem ? 14 : 2);
 
         targetCtx.fillStyle = "rgba(15, 23, 42, 0.92)";
-        targetCtx.fillRect(boxX, boxY, boxW, boxH);
+        targetCtx.beginPath();
+        targetCtx.roundRect(bx, by, boxW, boxH, 6);
+        targetCtx.fill();
 
-        targetCtx.strokeStyle = "#4cc9f0";
-        targetCtx.lineWidth = 1.5;
-        targetCtx.strokeRect(boxX, boxY, boxW, boxH);
+        targetCtx.strokeStyle = "#38bdf8";
+        targetCtx.lineWidth = 1;
+        targetCtx.stroke();
 
         targetCtx.fillStyle = "#f8fafc";
-        targetCtx.textAlign = "center";
-        targetCtx.fillText(runner.bubbleText, boxX + boxW / 2, boxY + 15);
-        targetCtx.textAlign = "left";
+        targetCtx.fillText(runner.bubbleText, centerX, by + 14);
     }
 }
 
-function drawDogRunner(runner) {
-    const runnerIsGuide =
-        currentMode.id === "guia" && runner.id && runner.id === currentGuideId;
+function drawRunner(runner, isGuide = false) {
     renderDogSpriteOnContext(ctx, runner, {
         showLabels: true,
         showGuideOutline: true,
-        isGuide: runnerIsGuide
+        isGuide
     });
 }
 
-function drawEditorPreviewOverlay() {
-    if (!ctx || !editorActive || !editorDraft) return;
+function drawEditorDraftScene() {
+    if (!ctx || !canvas || !editorDraft) return;
 
-    ctx.save();
-    ctx.strokeStyle = "rgba(148, 163, 184, 0.14)";
+    ctx.fillStyle = "#162030";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.strokeStyle = "rgba(148, 163, 184, 0.08)";
     ctx.lineWidth = 1;
     for (let gx = 0; gx <= canvas.width; gx += 40) {
         ctx.beginPath();
-        ctx.moveTo(gx, 36);
+        ctx.moveTo(gx, 0);
         ctx.lineTo(gx, canvas.height);
         ctx.stroke();
     }
+    for (let gy = 0; gy <= canvas.height; gy += 40) {
+        ctx.beginPath();
+        ctx.moveTo(0, gy);
+        ctx.lineTo(canvas.width, gy);
+        ctx.stroke();
+    }
 
-    ctx.strokeStyle = "#38bdf8";
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(editorDraft.spawn.x, editorDraft.spawn.y, 28, 28);
-    ctx.fillStyle = "#7dd3fc";
-    ctx.font = "bold 10px sans-serif";
-    ctx.fillText("INICIO", editorDraft.spawn.x - 2, editorDraft.spawn.y - 4);
+    for (const s of editorDraft.solids || []) drawMaterialBlock(s);
+    for (const sp of editorDraft.springs || []) drawSpringPad(sp);
+    for (const h of editorDraft.hazards || []) drawHazardZone(h);
+
+    if (editorDraft.gem) {
+        drawBreadShape(editorDraft.gem.x, editorDraft.gem.y, editorDraft.gem.width || 28, editorDraft.gem.height || 20);
+    }
+    if (editorDraft.goal) {
+        drawDogHouseGoal(editorDraft.goal, true);
+    }
+    if (editorDraft.spawn) {
+        ctx.save();
+        ctx.fillStyle = "#38bdf8";
+        ctx.fillRect(editorDraft.spawn.x, editorDraft.spawn.y, 28, 28);
+        ctx.fillStyle = "#0f172a";
+        ctx.font = "bold 10px sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText("INI", editorDraft.spawn.x + 14, editorDraft.spawn.y + 17);
+        ctx.restore();
+    }
 
     if (isDraggingEditor && dragStartWorld && dragCurrentWorld && activeTool !== "erase") {
-        const mat = MAP_MATERIALS[activeTool];
-        if (mat && (mat.category === "solid" || mat.category === "hazard" || mat.category === "bounce")) {
-            const rawW = Math.abs(dragCurrentWorld.x - dragStartWorld.x);
-            const rawH = Math.abs(dragCurrentWorld.y - dragStartWorld.y);
-            const w = rawW >= 18 ? rawW : mat.defaultW;
-            const h = rawH >= 10 ? rawH : mat.defaultH;
-            const x = rawW >= 18 ? Math.min(dragStartWorld.x, dragCurrentWorld.x) : dragCurrentWorld.x - w / 2;
-            const y = rawH >= 10 ? Math.min(dragStartWorld.y, dragCurrentWorld.y) : dragCurrentWorld.y - h / 2;
-
-            ctx.globalAlpha = 0.65;
-            if (mat.category === "solid") {
-                drawMaterialBlock({ x, y, width: w, height: h, material: mat.id });
-            } else if (mat.category === "hazard") {
-                drawHazardZone({ x, y, width: w, height: h, material: mat.id });
-            } else {
-                drawSpringPad({ x, y, width: w, height: h });
-            }
-        }
+        const w = Math.abs(dragCurrentWorld.x - dragStartWorld.x);
+        const h = Math.abs(dragCurrentWorld.y - dragStartWorld.y);
+        const x = Math.min(dragStartWorld.x, dragCurrentWorld.x);
+        const y = Math.min(dragStartWorld.y, dragCurrentWorld.y);
+        ctx.save();
+        ctx.strokeStyle = "#38bdf8";
+        ctx.setLineDash([5, 4]);
+        ctx.strokeRect(x, y, Math.max(10, w), Math.max(10, h));
+        ctx.restore();
     }
-    ctx.restore();
+
+    ctx.fillStyle = "#f8fafc";
+    ctx.font = "bold 13px sans-serif";
+    ctx.textAlign = "left";
+    ctx.fillText(`EDITOR DE MAPAS: "${editorDraft.name || "Sin título"}" • Herramienta: ${activeTool.toUpperCase()}`, 14, 24);
 }
 
 function draw() {
     if (!ctx || !canvas) return;
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-    const activeSolids = editorActive && editorDraft ? editorDraft.solids : solids;
-    const activeHazards = editorActive && editorDraft ? editorDraft.hazards : hazards;
-    const activeSprings = editorActive && editorDraft ? editorDraft.springs : springs;
-    const activeGoal = editorActive && editorDraft ? editorDraft.goal : goal;
-    const activeGem = editorActive && editorDraft ? editorDraft.gem : gem;
-
-    for (const block of activeSolids) {
-        drawMaterialBlock(block);
+    if (editorActive && editorDraft) {
+        drawEditorDraftScene();
+        return;
     }
 
-    for (const plat of movingPlatforms) {
-        drawMaterialBlock(plat);
-    }
+    ctx.fillStyle = "#162030";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    for (const s of solids) drawMaterialBlock(s);
+    for (const plat of movingPlatforms) drawMaterialBlock(plat);
+    for (const sp of springs) drawSpringPad(sp);
 
     for (const plank of guidePlanks) {
-        ctx.globalAlpha = Math.max(0.25, plank.life / plank.maxLife);
-        ctx.fillStyle = "#0284c7";
-        ctx.fillRect(plank.x, plank.y, plank.width, plank.height);
-        ctx.fillStyle = "#7dd3fc";
-        ctx.fillRect(plank.x + 3, plank.y + 3, plank.width - 6, 4);
-    }
-    ctx.globalAlpha = 1;
-
-    for (const sp of activeSprings) {
-        drawSpringPad(sp);
+        drawMaterialBlock(plank);
+        const ratio = Math.max(0, Math.min(1, plank.life / (plank.maxLife || 14)));
+        ctx.fillStyle = "rgba(15, 23, 42, 0.7)";
+        ctx.fillRect(plank.x, plank.y + plank.height + 2, plank.width, 3);
+        ctx.fillStyle = ratio > 0.3 ? "#38bdf8" : "#f97316";
+        ctx.fillRect(plank.x, plank.y + plank.height + 2, plank.width * ratio, 3);
     }
 
-    for (const h of activeHazards) {
-        drawHazardZone(h);
-    }
-
-    drawDogHouseGoal(activeGoal, Boolean(player.hasGem));
+    for (const h of hazards) drawHazardZone(h);
 
     if (!player.hasGem) {
-        drawBreadShape(activeGem.x, activeGem.y, activeGem.width, activeGem.height);
+        drawBreadShape(gem.x, gem.y, gem.width, gem.height);
     }
 
-    for (const p of particles) {
-        ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
-        ctx.fillStyle = p.color;
-        ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
-    }
-    ctx.globalAlpha = 1;
+    drawDogHouseGoal(goal, player.hasGem);
 
     for (const remote of remotePlayers.values()) {
-        drawDogRunner(remote);
+        drawRunner(remote, currentMode.id === "guia" && remote.id === currentGuideId);
     }
-    drawDogRunner(player);
 
-    drawEditorPreviewOverlay();
+    drawRunner(player, isLocalPlayerGuide());
 
-    const timeText =
-        currentMode.roundLimit !== null
-            ? `Restante: ${Math.max(0, currentMode.roundLimit - roundTime).toFixed(2)}s`
-            : `Tiempo: ${roundTime.toFixed(2)}s`;
+    for (const p of particles) {
+        const alpha = Math.max(0, Math.min(1, p.life / p.maxLife));
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = p.color;
+        ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
+        ctx.restore();
+    }
 
-    ctx.fillStyle = "#a8dadc";
+    ctx.fillStyle = "#f8fafc";
     ctx.font = "13px sans-serif";
+    ctx.textAlign = "left";
+    const timeLabel =
+        currentMode.roundLimit !== null
+            ? `${roundTime.toFixed(1)}s / ${currentMode.roundLimit}s`
+            : `${roundTime.toFixed(1)}s`;
     ctx.fillText(
-        `${netStatus} [${currentRoom} • ${currentMode.label}]  |  ${timeText}  |  Caídas: ${roundDeaths}  —  ${statusMessage}  (R: reiniciar)`,
+        `Sala: ${currentRoom} | Modo: ${currentMode.label} | Tiempo: ${timeLabel} | Muertes: ${roundDeaths} | ${netStatus}`,
         14,
         24
     );
-}
 
-// --- Sistema de 7 Comandos + Pestaña "Comandos" junto a Enviar ---
-const GAME_COMMANDS = [
-    {
-        cmd: "/fps",
-        usage: "/fps",
-        desc: "Muestra u oculta el contador de FPS en la esquina superior derecha del juego."
-    },
-    {
-        cmd: "/ver",
-        usage: "/ver [jugador]",
-        desc: "Resalta a un jugador y vuelve semitransparentes a los demás. Sin nombre, quita el filtro."
-    },
-    {
-        cmd: "/jugadores",
-        usage: "/jugadores <on|off>",
-        desc: "Activa (on) u oculta (off) a los demás jugadores en el mapa para saltar sin estorbos."
-    },
-    {
-        cmd: "/sala",
-        usage: "/sala <nombre>",
-        desc: "Cambia de sala al instante desde el chat (ej. /sala sala-1 o /sala sala-2)."
-    },
-    {
-        cmd: "/reiniciar",
-        usage: "/reiniciar",
-        desc: "Reinicia tu posición al inicio de la ronda actual."
-    },
-    {
-        cmd: "/limpiar",
-        usage: "/limpiar",
-        desc: "Limpia tu ventana local de mensajes del chat."
-    },
-    {
-        cmd: "/ayuda",
-        usage: "/ayuda",
-        desc: "Lista los comandos en el chat o abre la pestaña de Comandos."
-    }
-];
-
-const commandState = {
-    showFps: false,
-    hideOthers: false,
-    watchTarget: ""
-};
-
-let fpsFrameCount = 0;
-let currentFpsValue = 60;
-
-function executeSlashCommand(rawInput) {
-    const trimmed = String(rawInput || "").trim();
-    const parts = trimmed.slice(1).trim().split(/\s+/);
-    const name = (parts[0] || "").toLowerCase();
-    const arg = parts.slice(1).join(" ").trim();
-
-    if (name === "fps") {
-        commandState.showFps = !commandState.showFps;
-        appendSystemMessage(
-            commandState.showFps ? "📊 Contador de FPS activado (/fps)." : "📊 Contador de FPS ocultado."
-        );
-        return true;
-    }
-
-    if (name === "ver") {
-        if (!arg) {
-            commandState.watchTarget = "";
-            appendSystemMessage("👁️ Modo /ver desactivado: todos los jugadores vuelven a verse normal.");
-            return true;
-        }
-        commandState.watchTarget = arg.toLowerCase();
-        commandState.hideOthers = false;
-        appendSystemMessage(
-            `👁️ Enfocado en "${arg}": los demás jugadores se ven semitransparentes para facilitar la lectura.`
-        );
-        return true;
-    }
-
-    if (name === "jugadores") {
-        const mode = arg.toLowerCase();
-        if (mode === "off" || mode === "ocultar" || mode === "no") {
-            commandState.hideOthers = true;
-            appendSystemMessage("👻 Otros jugadores ocultos (/jugadores off).");
-        } else if (mode === "on" || mode === "mostrar" || mode === "si") {
-            commandState.hideOthers = false;
-            appendSystemMessage("👥 Otros jugadores visibles (/jugadores on).");
-        } else {
-            commandState.hideOthers = !commandState.hideOthers;
-            appendSystemMessage(
-                commandState.hideOthers
-                    ? "👻 Otros jugadores ocultos (/jugadores off)."
-                    : "👥 Otros jugadores visibles (/jugadores on)."
-            );
-        }
-        return true;
-    }
-
-    if (name === "sala") {
-        if (!arg) {
-            appendSystemMessage("Uso: /sala <nombre> (ejemplo: /sala sala-2).");
-            return true;
-        }
-        appendSystemMessage(`🚪 Cambiando a la sala "${arg}"...`);
-        requestJoinRoom(arg);
-        return true;
-    }
-
-    if (name === "reiniciar") {
-        if (editorActive) {
-            appendSystemMessage("Sal del editor de mapas antes de usar /reiniciar.");
-            return true;
-        }
-        loadMap(currentMapIndex, "Ronda reiniciada con /reiniciar.");
-        appendSystemMessage("🔄 Posición reiniciada al inicio.");
-        return true;
-    }
-
-    if (name === "limpiar") {
-        if (chatMessages) chatMessages.innerHTML = "";
-        appendSystemMessage("🧹 Chat limpiado.");
-        return true;
-    }
-
-    if (name === "ayuda" || name === "comandos") {
-        const listText = GAME_COMMANDS.map((c) => `${c.usage}: ${c.desc}`).join(" | ");
-        appendSystemMessage(`📜 Comandos: ${listText}`);
-        const cmdModal = document.getElementById("commandsTabModal");
-        if (cmdModal) cmdModal.classList.add("open");
-        return true;
-    }
-
-    appendSystemMessage(`❓ Comando "/${name}" no reconocido. Escribe /ayuda o abre la pestaña Comandos.`);
-    return true;
-}
-
-function ensureCommandsTabUi() {
-    const existingBtn = document.getElementById("openCommandsTabBtn");
-    if (existingBtn) existingBtn.remove();
-
-    if (!document.getElementById("commandsTabFeatureStyle")) {
-        const style = document.createElement("style");
-        style.id = "commandsTabFeatureStyle";
-        style.textContent = `
-          .cmd-tab-modal {
-            display: none;
-            position: fixed;
-            inset: 0;
-            background: rgba(2, 6, 23, 0.78);
-            z-index: 10000;
-            align-items: center;
-            justify-content: center;
-            padding: 16px;
-          }
-          .cmd-tab-modal.open {
-            display: flex;
-          }
-          .cmd-tab-card {
-            width: min(560px, 96vw);
-            max-height: 82vh;
-            overflow-y: auto;
-            background: #0f172a;
-            border: 1px solid #334155;
-            border-radius: 12px;
-            padding: 16px;
-            color: #f8fafc;
-            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
-          }
-          .cmd-tab-header {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            margin-bottom: 12px;
-            padding-bottom: 8px;
-            border-bottom: 1px solid #1e293b;
-          }
-          .cmd-item-row {
-            display: flex;
-            flex-direction: column;
-            gap: 4px;
-            padding: 10px 12px;
-            margin-bottom: 8px;
-            border-radius: 8px;
-            background: #1e293b;
-            border: 1px solid #334155;
-          }
-          .cmd-item-top {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 8px;
-            flex-wrap: wrap;
-          }
-          .cmd-syntax {
-            font-family: monospace;
-            font-size: 13px;
-            font-weight: 700;
-            color: #38bdf8;
-            background: #0f172a;
-            padding: 2px 8px;
-            border-radius: 6px;
-            border: 1px solid #1e3a5f;
-          }
-          .cmd-run-btn {
-            padding: 4px 9px;
-            font-size: 11px;
-            font-weight: 600;
-            border-radius: 6px;
-            border: 1px solid #0284c7;
-            background: #0369a1;
-            color: #f8fafc;
-            cursor: pointer;
-          }
-          .cmd-run-btn:hover {
-            background: #0284c7;
-          }
-          .cmd-desc {
-            font-size: 12px;
-            color: #cbd5e1;
-            line-height: 1.4;
-          }
-        `;
-        document.head.appendChild(style);
-    }
-
-    if (chatForm) {
-        const sendBtn = chatForm.querySelector('button[type="submit"]');
-        const tabBtn = document.createElement("button");
-        tabBtn.type = "button";
-        tabBtn.id = "openCommandsTabBtn";
-        tabBtn.textContent = "Comandos";
-
-        if (sendBtn && sendBtn.parentNode) {
-            sendBtn.insertAdjacentElement("afterend", tabBtn);
-        } else {
-            chatForm.appendChild(tabBtn);
-        }
-
-        tabBtn.addEventListener("click", () => {
-            const cmdModal = document.getElementById("commandsTabModal");
-            if (cmdModal) cmdModal.classList.add("open");
-        });
-    }
-
-    if (!document.getElementById("commandsTabModal")) {
-        const modal = document.createElement("div");
-        modal.id = "commandsTabModal";
-        modal.className = "cmd-tab-modal";
-
-        const card = document.createElement("div");
-        card.className = "cmd-tab-card";
-
-        const header = document.createElement("div");
-        header.className = "cmd-tab-header";
-
-        const title = document.createElement("strong");
-        title.textContent = "Comandos disponibles (7)";
-        title.style.fontSize = "15px";
-
-        const closeBtn = document.createElement("button");
-        closeBtn.type = "button";
-        closeBtn.textContent = "Cerrar";
-        closeBtn.className = "studio-btn";
-        closeBtn.addEventListener("click", () => {
-            modal.classList.remove("open");
-        });
-
-        header.appendChild(title);
-        header.appendChild(closeBtn);
-        card.appendChild(header);
-
-        for (const item of GAME_COMMANDS) {
-            const row = document.createElement("div");
-            row.className = "cmd-item-row";
-
-            const top = document.createElement("div");
-            top.className = "cmd-item-top";
-
-            const syntax = document.createElement("span");
-            syntax.className = "cmd-syntax";
-            syntax.textContent = item.usage;
-
-            const runBtn = document.createElement("button");
-            runBtn.type = "button";
-            runBtn.className = "cmd-run-btn";
-            runBtn.textContent = "Probar";
-            runBtn.addEventListener("click", () => {
-                if (item.cmd === "/ver" || item.cmd === "/sala") {
-                    if (chatInput) {
-                        chatInput.value = `${item.cmd} `;
-                        chatInput.focus();
-                    }
-                    modal.classList.remove("open");
-                    return;
-                }
-                executeSlashCommand(item.cmd);
-                modal.classList.remove("open");
-            });
-
-            top.appendChild(syntax);
-            top.appendChild(runBtn);
-
-            const desc = document.createElement("div");
-            desc.className = "cmd-desc";
-            desc.textContent = item.desc;
-
-            row.appendChild(top);
-            row.appendChild(desc);
-            card.appendChild(row);
-        }
-
-        modal.appendChild(card);
-        modal.addEventListener("click", (e) => {
-            if (e.target === modal) modal.classList.remove("open");
-        });
-        document.body.appendChild(modal);
-    }
-
-    if (chatForm && chatInput && !chatForm.dataset.slashCommandBound) {
-        chatForm.dataset.slashCommandBound = "true";
-        chatForm.addEventListener(
-            "submit",
-            (e) => {
-                const raw = chatInput.value.trim();
-                if (raw.startsWith("/")) {
-                    e.preventDefault();
-                    e.stopImmediatePropagation();
-                    executeSlashCommand(raw);
-                    chatInput.value = "";
-                    chatInput.blur();
-                }
-            },
-            true
-        );
+    if (statusMessage) {
+        ctx.fillStyle = "#facc15";
+        ctx.fillText(statusMessage, 14, 44);
     }
 }
 
-function shouldRenderRemotePlayer(remote) {
-    if (!remote) return false;
-    if (commandState.hideOthers) return false;
-    return true;
-}
-
-function getRemotePlayerAlpha(remote) {
-    if (!commandState.watchTarget) return 1;
-    const rName = String(remote.name || "").toLowerCase();
-    return rName.includes(commandState.watchTarget) ? 1 : 0.24;
-}
-
-(function patchDrawForCommands() {
-    if (typeof draw !== "function" || draw._commandsPatched) return;
-    const originalDraw = draw;
-
-    draw = function patchedDraw() {
-        fpsFrameCount += 1;
-
-        if (!ctx || !canvas) {
-            return originalDraw();
-        }
-
-        const activeSolids = editorActive && editorDraft ? editorDraft.solids : solids;
-        const activeHazards = editorActive && editorDraft ? editorDraft.hazards : hazards;
-        const activeSprings = editorActive && editorDraft ? editorDraft.springs : springs;
-        const activeGoal = editorActive && editorDraft ? editorDraft.goal : goal;
-        const activeGem = editorActive && editorDraft ? editorDraft.gem : gem;
-
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-        for (const block of activeSolids) {
-            drawMaterialBlock(block);
-        }
-
-        for (const plat of movingPlatforms) {
-            drawMaterialBlock(plat);
-        }
-
-        for (const plank of guidePlanks) {
-            ctx.globalAlpha = Math.max(0.25, plank.life / plank.maxLife);
-            ctx.fillStyle = "#0284c7";
-            ctx.fillRect(plank.x, plank.y, plank.width, plank.height);
-            ctx.fillStyle = "#7dd3fc";
-            ctx.fillRect(plank.x + 3, plank.y + 3, plank.width - 6, 4);
-        }
-        ctx.globalAlpha = 1;
-
-        for (const sp of activeSprings) {
-            drawSpringPad(sp);
-        }
-
-        for (const h of activeHazards) {
-            drawHazardZone(h);
-        }
-
-        drawDogHouseGoal(activeGoal, Boolean(player.hasGem));
-
-        if (!player.hasGem) {
-            drawBreadShape(activeGem.x, activeGem.y, activeGem.width, activeGem.height);
-        }
-
-        for (const p of particles) {
-            ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
-            ctx.fillStyle = p.color;
-            ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
-        }
-        ctx.globalAlpha = 1;
-
-        for (const remote of remotePlayers.values()) {
-            if (!shouldRenderRemotePlayer(remote)) continue;
-            const alpha = getRemotePlayerAlpha(remote);
-            ctx.save();
-            ctx.globalAlpha = alpha;
-            drawDogRunner(remote);
-            ctx.restore();
-        }
-
-        drawDogRunner(player);
-        drawEditorPreviewOverlay();
-
-        const timeText =
-            currentMode.roundLimit !== null
-                ? `Restante: ${Math.max(0, currentMode.roundLimit - roundTime).toFixed(2)}s`
-                : `Tiempo: ${roundTime.toFixed(2)}s`;
-
-        ctx.fillStyle = "#a8dadc";
-        ctx.font = "13px sans-serif";
-        ctx.fillText(
-            `${netStatus} [${currentRoom} • ${currentMode.label}]  |  ${timeText}  |  Caídas: ${roundDeaths}  —  ${statusMessage}  (R: reiniciar)`,
-            14,
-            24
-        );
-
-        if (commandState.showFps) {
-            const fpsLabel = `FPS: ${currentFpsValue}`;
-            ctx.save();
-            ctx.font = "bold 12px monospace";
-            const boxW = ctx.measureText(fpsLabel).width + 16;
-            const boxX = canvas.width - boxW - 12;
-            const boxY = 10;
-
-            ctx.fillStyle = "rgba(15, 23, 42, 0.85)";
-            ctx.fillRect(boxX, boxY, boxW, 22);
-            ctx.strokeStyle = "#38bdf8";
-            ctx.lineWidth = 1;
-            ctx.strokeRect(boxX, boxY, boxW, 22);
-
-            ctx.fillStyle = "#38bdf8";
-            ctx.fillText(fpsLabel, boxX + 8, boxY + 15);
-            ctx.restore();
-        }
-    };
-
-    draw._commandsPatched = true;
-})();
-
-setInterval(() => {
-    currentFpsValue = Math.max(1, fpsFrameCount);
-    fpsFrameCount = 0;
-}, 1000);
-
-ensureCommandsTabUi();
-
-// --- Fondo animado de inicio de sesión con los perritos idénticos a los del juego ---
-(function setupLoginBackground() {
-    if (!authModal) return;
-
-    if (!document.getElementById("tfdLoginStyle")) {
-        const style = document.createElement("style");
-        style.id = "tfdLoginStyle";
-        style.textContent = `
-          #authModal.open {
-            background: rgba(8, 12, 20, 0.78) !important;
-          }
-          #tfdLoginCanvas {
-            position: fixed;
-            inset: 0;
-            width: 100vw;
-            height: 100vh;
-            z-index: 0;
-            pointer-events: none;
-            display: none;
-          }
-          #authModal.open #tfdLoginCanvas {
-            display: block;
-          }
-          #authModal .modal-card,
-          #authModal .auth-card,
-          #authModal > div {
-            position: relative;
-            z-index: 1;
-          }
-        `;
-        document.head.appendChild(style);
-    }
-
-    let bgCanvas = document.getElementById("tfdLoginCanvas");
-    if (!bgCanvas) {
-        bgCanvas = document.createElement("canvas");
-        bgCanvas.id = "tfdLoginCanvas";
-        authModal.prepend(bgCanvas);
-    }
-
-    const bgCtx = bgCanvas.getContext("2d");
-    if (!bgCtx) return;
-
-    let width = 0;
-    let height = 0;
-
-    function resize() {
-        width = bgCanvas.width = window.innerWidth;
-        height = bgCanvas.height = window.innerHeight;
-    }
-    resize();
-    window.addEventListener("resize", resize);
-
-    const floorH = 64;
-    const palette = ["#b46535", "#4cc9f0", "#facc15", "#06d6a0", "#f472b6", "#a78bfa", "#fb923c"];
-    const hats = ["none", "crown", "cap", "antenna", "visor", "halo"];
-
-    const dogs = Array.from({ length: 5 }, (_, i) => {
-        const dir = i % 2 === 0 ? 1 : -1;
-        return {
-            x: (width * (i + 1)) / 6,
-            y: 0,
-            vx: dir * (78 + i * 14),
-            vy: 0,
-            width: 28,
-            height: 28,
-            facing: dir,
-            color: palette[i % palette.length],
-            hat: hats[i % hats.length],
-            equippedAccessory: "none",
-            onGround: true,
-            isClimbing: false,
-            hasGem: false,
-            runCycle: i * 1.4,
-            runSpeedFactor: 1,
-            idleCycle: i * 0.9,
-            jumpTimer: 1.1 + i * 0.65
-        };
-    });
-
-    const breads = Array.from({ length: 6 }, (_, i) => ({
-        x: ((i + 1) / 7) * 1200,
-        baseY: 140 + (i % 3) * 85,
-        phase: i * 1.1,
-        w: 28,
-        h: 20
-    }));
-
-    function drawMiniDogHouse(x, groundY) {
-        const w = 44;
-        const h = 54;
-        const roofH = 22;
-        const bodyTop = groundY - h + roofH - 4;
-        const bodyH = h - roofH + 4;
-
-        bgCtx.save();
-        bgCtx.fillStyle = "#15803d";
-        bgCtx.fillRect(x - 3, groundY - 4, w + 6, 5);
-
-        bgCtx.fillStyle = "#92400e";
-        bgCtx.fillRect(x + 3, bodyTop, w - 6, bodyH - 3);
-
-        bgCtx.fillStyle = "#1e1b18";
-        bgCtx.beginPath();
-        bgCtx.arc(x + w / 2, groundY - 17, 8, Math.PI, 0);
-        bgCtx.lineTo(x + w / 2 + 8, groundY - 3);
-        bgCtx.lineTo(x + w / 2 - 8, groundY - 3);
-        bgCtx.closePath();
-        bgCtx.fill();
-
-        bgCtx.fillStyle = "#b91c1c";
-        bgCtx.beginPath();
-        bgCtx.moveTo(x - 4, bodyTop + 2);
-        bgCtx.lineTo(x + w / 2, groundY - h);
-        bgCtx.lineTo(x + w + 4, bodyTop + 2);
-        bgCtx.closePath();
-        bgCtx.fill();
-        bgCtx.restore();
-    }
-
-    let prev = performance.now();
-    function loop(now) {
-        const dt = Math.min(0.05, (now - prev) / 1000);
-        prev = now;
-
-        if (authModal.classList.contains("open")) {
-            const groundY = height - floorH;
-
-            const grad = bgCtx.createLinearGradient(0, 0, 0, groundY);
-            grad.addColorStop(0, "#0b132b");
-            grad.addColorStop(1, "#1c2541");
-            bgCtx.fillStyle = grad;
-            bgCtx.fillRect(0, 0, width, groundY);
-
-            bgCtx.fillStyle = "#14532d";
-            bgCtx.fillRect(0, groundY - 6, width, 6);
-            bgCtx.fillStyle = "#6b4423";
-            bgCtx.fillRect(0, groundY, width, floorH);
-
-            drawMiniDogHouse(Math.max(40, width - 110), groundY);
-
-            for (const b of breads) {
-                const bx = (b.x % Math.max(240, width - 80)) + 20;
-                const by = b.baseY + Math.sin(now * 0.0025 + b.phase) * 10;
-                drawBreadShapeOnContext(bgCtx, bx, by, b.w, b.h);
-            }
-
-            for (const d of dogs) {
-                d.idleCycle += dt * 4.5;
-                d.jumpTimer -= dt;
-
-                if (d.onGround && d.jumpTimer <= 0) {
-                    d.vy = -440;
-                    d.onGround = false;
-                    d.jumpTimer = 1.4 + Math.random() * 1.4;
-                }
-
-                d.x += d.vx * dt;
-                if (d.x < 18) {
-                    d.x = 18;
-                    d.vx = Math.abs(d.vx);
-                    d.facing = 1;
-                } else if (d.x > width - 48) {
-                    d.x = Math.max(24, width - 48);
-                    d.vx = -Math.abs(d.vx);
-                    d.facing = -1;
-                }
-
-                if (!d.onGround) {
-                    d.vy += 1250 * dt;
-                    d.y += d.vy * dt;
-                    if (d.y >= groundY - d.height) {
-                        d.y = groundY - d.height;
-                        d.vy = 0;
-                        d.onGround = true;
-                    }
-                } else {
-                    d.y = groundY - d.height;
-                }
-
-                d.runSpeedFactor = d.onGround ? 1.05 : 0.85;
-                d.runCycle += dt * 16.5 * d.runSpeedFactor;
-
-                renderDogSpriteOnContext(bgCtx, d, {
-                    showLabels: false,
-                    showGuideOutline: false,
-                    isGuide: false
-                });
-            }
-        }
-
-        requestAnimationFrame(loop);
-    }
-
-    requestAnimationFrame(loop);
-})();
-
-function frame(now) {
+function loop(now) {
     const dt = Math.min(0.05, (now - lastTime) / 1000);
     lastTime = now;
     update(dt);
     draw();
-    requestAnimationFrame(frame);
+    requestAnimationFrame(loop);
 }
 
-requestAnimationFrame(frame);
+requestAnimationFrame(loop);
