@@ -5972,6 +5972,12 @@ function drawEditorPreviewOverlay() {
 function draw() {
     if (!ctx || !canvas) return;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
+    drawDogThemedBackground(
+        ctx,
+        canvas,
+        performance.now() / 1000,
+        typeof currentMapIndex !== "undefined" ? currentMapIndex : 0
+    );
 
     const activeSolids = editorActive && editorDraft ? editorDraft.solids : solids;
     const activeHazards = editorActive && editorDraft ? editorDraft.hazards : hazards;
@@ -6387,6 +6393,181 @@ function getRemotePlayerAlpha(remote) {
 (function patchDrawForCommands() {
     if (typeof draw !== "function" || draw._commandsPatched) return;
     const originalDraw = draw;
+
+    // --- Fondo animado y vivo con temática de perros para las partidas ---
+    const DOG_BG_THEMES = [
+        {
+            skyTop: "#1d4ed8",
+            skyMid: "#38bdf8",
+            skyBottom: "#bae6fd",
+            hillFar: "#3b82f6",
+            hillNear: "#15803d",
+            grass: "#22c55e",
+            sunColor: "#fde047",
+            pawColor: "rgba(255, 255, 255, 0.24)"
+        },
+        {
+            skyTop: "#0f766e",
+            skyMid: "#2dd4bf",
+            skyBottom: "#ccfbf1",
+            hillFar: "#0d9488",
+            hillNear: "#166534",
+            grass: "#4ade80",
+            sunColor: "#fef08a",
+            pawColor: "rgba(255, 255, 255, 0.24)"
+        },
+        {
+            skyTop: "#5b21b6",
+            skyMid: "#ec4899",
+            skyBottom: "#fde68a",
+            hillFar: "#7c3aed",
+            hillNear: "#14532d",
+            grass: "#22c55e",
+            sunColor: "#fb923c",
+            pawColor: "rgba(255, 255, 255, 0.22)"
+        },
+        {
+            skyTop: "#1e1b4b",
+            skyMid: "#312e81",
+            skyBottom: "#6366f1",
+            hillFar: "#3730a3",
+            hillNear: "#1e293b",
+            grass: "#334155",
+            sunColor: "#f8fafc",
+            pawColor: "rgba(186, 230, 253, 0.20)"
+        }
+    ];
+
+    function drawPawPrintBg(targetCtx, cx, cy, size, angle, color) {
+        targetCtx.save();
+        targetCtx.translate(cx, cy);
+        targetCtx.rotate(angle);
+        targetCtx.fillStyle = color;
+
+        // Almohadilla principal
+        targetCtx.beginPath();
+        targetCtx.ellipse(0, size * 0.22, size * 0.42, size * 0.32, 0, 0, Math.PI * 2);
+        targetCtx.fill();
+
+        // 4 deditos
+        const toes = [
+            { dx: -size * 0.36, dy: -size * 0.22, r: size * 0.16 },
+            { dx: -size * 0.12, dy: -size * 0.36, r: size * 0.17 },
+            { dx: size * 0.13, dy: -size * 0.36, r: size * 0.17 },
+            { dx: size * 0.36, dy: -size * 0.22, r: size * 0.16 }
+        ];
+        for (const t of toes) {
+            targetCtx.beginPath();
+            targetCtx.arc(t.dx, t.dy, t.r, 0, Math.PI * 2);
+            targetCtx.fill();
+        }
+
+        targetCtx.restore();
+    }
+
+    function drawCloudCluster(targetCtx, x, y, scale, alpha = 0.78) {
+        targetCtx.save();
+        targetCtx.translate(x, y);
+        targetCtx.scale(scale, scale);
+        targetCtx.globalAlpha = alpha;
+        targetCtx.fillStyle = "#ffffff";
+
+        targetCtx.beginPath();
+        targetCtx.arc(0, 0, 18, 0, Math.PI * 2);
+        targetCtx.arc(16, -5, 22, 0, Math.PI * 2);
+        targetCtx.arc(36, 0, 17, 0, Math.PI * 2);
+        targetCtx.arc(18, 6, 18, 0, Math.PI * 2);
+        targetCtx.fill();
+
+        targetCtx.restore();
+    }
+
+    function drawDogThemedBackground(targetCtx, targetCanvas, elapsedSec, mapIdx = 0) {
+        if (!targetCtx || !targetCanvas) return;
+        const w = targetCanvas.width;
+        const h = targetCanvas.height;
+        const theme = DOG_BG_THEMES[Math.abs(Number(mapIdx) || 0) % DOG_BG_THEMES.length];
+
+        targetCtx.save();
+
+        // 1. Cielo degradado
+        const skyGrad = targetCtx.createLinearGradient(0, 0, 0, h);
+        skyGrad.addColorStop(0, theme.skyTop);
+        skyGrad.addColorStop(0.58, theme.skyMid);
+        skyGrad.addColorStop(1, theme.skyBottom);
+        targetCtx.fillStyle = skyGrad;
+        targetCtx.fillRect(0, 0, w, h);
+
+        // 2. Sol / astro con suave pulso
+        const sunX = w * 0.84;
+        const sunY = 82 + Math.sin(elapsedSec * 1.1) * 4;
+        targetCtx.fillStyle = "rgba(255, 255, 255, 0.14)";
+        targetCtx.beginPath();
+        targetCtx.arc(sunX, sunY, 44, 0, Math.PI * 2);
+        targetCtx.fill();
+
+        targetCtx.fillStyle = theme.sunColor;
+        targetCtx.beginPath();
+        targetCtx.arc(sunX, sunY, 28, 0, Math.PI * 2);
+        targetCtx.fill();
+
+        // 3. Nubes desplazándose suavemente
+        const clouds = [
+            { baseX: 90, y: 74, speed: 12, scale: 0.9 },
+            { baseX: 340, y: 102, speed: 8, scale: 0.72 },
+            { baseX: 590, y: 66, speed: 15, scale: 1.05 }
+        ];
+        for (const c of clouds) {
+            const cx = ((c.baseX + elapsedSec * c.speed) % (w + 140)) - 70;
+            drawCloudCluster(targetCtx, cx, c.y, c.scale, 0.72);
+        }
+
+        // 4. Huellitas de perro flotando en el cielo
+        const paws = [
+            { x: 155, y: 145, size: 15, rot: -0.25, phase: 0.2 },
+            { x: 285, y: 88, size: 12, rot: 0.3, phase: 1.4 },
+            { x: 465, y: 125, size: 16, rot: -0.15, phase: 2.3 },
+            { x: 650, y: 150, size: 13, rot: 0.22, phase: 3.5 }
+        ];
+        for (const p of paws) {
+            const py = p.y + Math.sin(elapsedSec * 1.8 + p.phase) * 6;
+            drawPawPrintBg(targetCtx, p.x, py, p.size, p.rot + Math.sin(elapsedSec + p.phase) * 0.08, theme.pawColor);
+        }
+
+        // 5. Colinas lejanas y cercanas sobre el suelo (y = 380)
+        const horizonY = 380;
+
+        targetCtx.fillStyle = theme.hillFar;
+        targetCtx.beginPath();
+        targetCtx.moveTo(0, horizonY);
+        targetCtx.quadraticCurveTo(150, 295, 310, 345);
+        targetCtx.quadraticCurveTo(510, 275, 800, 340);
+        targetCtx.lineTo(800, horizonY);
+        targetCtx.closePath();
+        targetCtx.fill();
+
+        targetCtx.fillStyle = theme.hillNear;
+        targetCtx.beginPath();
+        targetCtx.moveTo(0, horizonY);
+        targetCtx.quadraticCurveTo(190, 330, 410, 362);
+        targetCtx.quadraticCurveTo(620, 320, 800, 358);
+        targetCtx.lineTo(800, horizonY);
+        targetCtx.closePath();
+        targetCtx.fill();
+
+        // Franja de pasto viva justo sobre el piso principal
+        targetCtx.fillStyle = theme.grass;
+        targetCtx.fillRect(0, horizonY - 5, w, 5);
+
+        // 6. Banda superior sutil para mantener el HUD muy legible
+        const hudGrad = targetCtx.createLinearGradient(0, 0, 0, 36);
+        hudGrad.addColorStop(0, "rgba(15, 23, 42, 0.72)");
+        hudGrad.addColorStop(1, "rgba(15, 23, 42, 0.0)");
+        targetCtx.fillStyle = hudGrad;
+        targetCtx.fillRect(0, 0, w, 36);
+
+        targetCtx.restore();
+    }
 
     draw = function patchedDraw() {
         fpsFrameCount += 1;
