@@ -624,17 +624,69 @@ wss.on("connection", (ws) => {
         }
 
         if (msg.type === "clan_create") {
-            if (!client.accountUsername || !accountsDb[client.accountUsername]) return;
-            if (findClanByMember(client.accountUsername)) return;
+            console.log("[WS clan_create]", { user: client.accountUsername, clan: msg.clan });
+
+            if (!client.accountUsername || !accountsDb[client.accountUsername]) {
+                ws.send(
+                    JSON.stringify({
+                        type: "shop_result",
+                        ok: false,
+                        error: "Debes iniciar sesión con tu cuenta para fundar un clan.",
+                        clans: clansDb
+                    })
+                );
+                return;
+            }
+            if (findClanByMember(client.accountUsername)) {
+                ws.send(
+                    JSON.stringify({
+                        type: "shop_result",
+                        ok: false,
+                        error: "Ya perteneces a un clan en el servidor.",
+                        clans: clansDb
+                    })
+                );
+                return;
+            }
 
             const acc = accountsDb[client.accountUsername];
             const cleanName = String(msg.clan?.name || "").trim().slice(0, 24);
             const cleanTag = normalizeClanTag(msg.clan?.tag);
             const cleanMotto = String(msg.clan?.motto || "").trim().slice(0, 64) || "Siempre adelante.";
 
-            if (cleanName.length < 3 || cleanTag.length < 2) return;
-            if (clansDb.some((c) => normalizeClanTag(c.tag) === cleanTag)) return;
-            if ((Number(acc.breads) || 0) < CLAN_CREATE_COST_BREADS) return;
+            if (cleanName.length < 3 || cleanTag.length < 2) {
+                ws.send(
+                    JSON.stringify({
+                        type: "shop_result",
+                        ok: false,
+                        error: "Nombre o etiqueta [TAG] de clan no válidos.",
+                        clans: clansDb
+                    })
+                );
+                return;
+            }
+            if (clansDb.some((c) => normalizeClanTag(c.tag) === cleanTag)) {
+                ws.send(
+                    JSON.stringify({
+                        type: "shop_result",
+                        ok: false,
+                        error: `La etiqueta [${cleanTag}] ya existe en el servidor.`,
+                        clans: clansDb
+                    })
+                );
+                return;
+            }
+            if ((Number(acc.breads) || 0) < CLAN_CREATE_COST_BREADS) {
+                ws.send(
+                    JSON.stringify({
+                        type: "shop_result",
+                        ok: false,
+                        error: `Necesitas ${CLAN_CREATE_COST_BREADS} 🥖 para fundar un clan.`,
+                        clans: clansDb
+                    })
+                );
+                return;
+            }
 
             acc.breads = (Number(acc.breads) || 0) - CLAN_CREATE_COST_BREADS;
             persistAccount(client.accountUsername);
@@ -672,6 +724,7 @@ wss.on("connection", (ws) => {
         }
 
         if (msg.type === "clan_join") {
+            console.log("[WS clan_join]", { user: client.accountUsername, clanId: msg.clanId });
             if (!client.accountUsername || findClanByMember(client.accountUsername)) return;
             const target = clansDb.find((c) => c.id === msg.clanId);
             if (!target) return;
@@ -691,6 +744,7 @@ wss.on("connection", (ws) => {
         }
 
         if (msg.type === "clan_leave") {
+            console.log("[WS clan_leave]", { user: client.accountUsername, clanId: msg.clanId });
             if (!client.accountUsername) return;
             const target = findClanByMember(client.accountUsername);
             if (!target) return;
@@ -794,6 +848,7 @@ wss.on("connection", (ws) => {
         }
 
         if (msg.type === "clan_chat") {
+            console.log("[WS clan_chat]", { user: client.accountUsername, text: msg.text });
             if (!client.accountUsername) return;
             const myClan = findClanByMember(client.accountUsername);
             if (!myClan) return;

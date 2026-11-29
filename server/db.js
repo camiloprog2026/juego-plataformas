@@ -213,29 +213,67 @@ async function deletePendingMap(mapId) {
 }
 
 async function syncClans(clansArr) {
-    if (!supabase || !Array.isArray(clansArr)) return;
+    if (!supabase || !Array.isArray(clansArr)) {
+        console.warn("[DB syncClans] Omitido:", {
+            hasSupabase: Boolean(supabase),
+            isArray: Array.isArray(clansArr)
+        });
+        return;
+    }
+
     const nowIso = new Date().toISOString();
-    const rows = clansArr
-        .filter((c) => c && c.id)
-        .map((c) => ({
+    const validClans = clansArr.filter((c) => c && c.id);
+    const keepIds = new Set(validClans.map((c) => String(c.id)));
+
+    const { data: existingRows, error: fetchError } = await supabase
+        .from("clans")
+        .select("id");
+
+    if (fetchError) {
+        console.error("[DB syncClans fetch ERROR]", fetchError);
+    } else if (Array.isArray(existingRows)) {
+        const toDeleteIds = existingRows
+            .map((r) => String(r.id))
+            .filter((id) => !keepIds.has(id));
+
+        if (toDeleteIds.length > 0) {
+            const { error: delError } = await supabase
+                .from("clans")
+                .delete()
+                .in("id", toDeleteIds);
+            if (delError) {
+                console.error("[DB syncClans delete ERROR]", delError);
+            } else {
+                console.log("[DB syncClans DELETE OK]", toDeleteIds);
+            }
+        }
+    }
+
+    if (validClans.length > 0) {
+        const rows = validClans.map((c) => ({
             id: String(c.id),
             data: c,
             updated_at: nowIso
         }));
 
-    if (rows.length > 0) {
-        const { error } = await supabase
+        const { data, error } = await supabase
             .from("clans")
-            .upsert(rows, { onConflict: "id" });
+            .upsert(rows, { onConflict: "id" })
+            .select("id");
+
         if (error) {
-            console.error("[DB syncClans ERROR]", error);
+            console.error("[DB syncClans UPSERT ERROR]", error);
+        } else {
+            console.log("[DB syncClans UPSERT OK]", data);
         }
+    } else {
+        console.log("[DB syncClans OK] Sin clanes activos (tabla sincronizada).");
     }
 }
 
 async function appendClanChatMessage(msgObj) {
     if (!supabase || !msgObj || !msgObj.id) return;
-    const { error } = await supabase
+    const { data, error } = await supabase
         .from("clan_chat")
         .upsert(
             {
@@ -245,9 +283,13 @@ async function appendClanChatMessage(msgObj) {
                 created_at: new Date(msgObj.at || Date.now()).toISOString()
             },
             { onConflict: "id" }
-        );
+        )
+        .select("id");
+
     if (error) {
         console.error("[DB appendClanChatMessage ERROR]", error);
+    } else {
+        console.log("[DB appendClanChatMessage OK]", data);
     }
 }
 
