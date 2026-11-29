@@ -932,7 +932,34 @@
             </div>
         </div>
     </div>
+    <style>
+        #nequiCheckoutLink,
+        .nequi-link-btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            margin: 6px 0 4px;
+            padding: 9px 14px;
+            border-radius: 8px;
+            background: #0284c7;
+            border: 1px solid #38bdf8;
+            color: #ffffff !important;
+            font-size: 13px;
+            font-weight: 700;
+            text-decoration: none;
+            cursor: pointer;
+            box-shadow: 0 4px 14px rgba(2, 132, 199, 0.35);
+            transition: background 0.15s ease, transform 0.15s ease, border-color 0.15s ease;
+        }
 
+            #nequiCheckoutLink:hover,
+            .nequi-link-btn:hover {
+                background: #0369a1;
+                border-color: #7dd3fc;
+                transform: translateY(-1px);
+            }
+    </style>
     <!-- Modal de Tienda y Nequi -->
     <div id="shopModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="shopTitle">
         <div class="modal-card">
@@ -950,7 +977,7 @@
                     <div>Nequi destino: <strong id="nequiTargetPhone">313 275 7335</strong> (<span id="nequiTargetHolder">Cristian Velásquez</span>)</div>
                     <div>Referencia de orden: <strong id="nequiOrderRef">--</strong></div>
                     <div>Paquete: <strong id="nequiPackagePriceLabel">$2.000 COP → 10 💎</strong></div>
-                    <a id="nequiCheckoutLink" class="nequi-link" href="https://checkout.nequi.wompi.co/l/4UxzTP" target="_blank" rel="noopener noreferrer">
+                    <a id="nequiCheckoutLink" class="nequi-link nequi-link-btn" href="https://checkout.nequi.wompi.co/l/4UxzTP" target="_blank" rel="noopener noreferrer">
                         Abrir enlace de pago Nequi / Wompi
                     </a>
                 </div>
