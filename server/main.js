@@ -5969,7 +5969,68 @@ function drawEditorPreviewOverlay() {
     ctx.restore();
 }
 
+// --- Sistema de 7 Comandos + Pestaña "Comandos" junto a Enviar ---
+const GAME_COMMANDS = [
+    {
+        cmd: "/fps",
+        usage: "/fps",
+        desc: "Muestra u oculta el contador de FPS en la esquina superior derecha del juego."
+    },
+    {
+        cmd: "/ver",
+        usage: "/ver [jugador]",
+        desc: "Resalta a un jugador y vuelve semitransparentes a los demás. Sin nombre, quita el filtro."
+    },
+    {
+        cmd: "/jugadores",
+        usage: "/jugadores <on|off>",
+        desc: "Activa (on) u oculta (off) a los demás jugadores en el mapa para saltar sin estorbos."
+    },
+    {
+        cmd: "/sala",
+        usage: "/sala <nombre>",
+        desc: "Cambia de sala al instante desde el chat (ej. /sala sala-1 o /sala sala-2)."
+    },
+    {
+        cmd: "/reiniciar",
+        usage: "/reiniciar",
+        desc: "Reinicia tu posición al inicio de la ronda actual."
+    },
+    {
+        cmd: "/limpiar",
+        usage: "/limpiar",
+        desc: "Limpia tu ventana local de mensajes del chat."
+    },
+    {
+        cmd: "/ayuda",
+        usage: "/ayuda",
+        desc: "Lista los comandos en el chat o abre la pestaña de Comandos."
+    }
+];
+
+const commandState = {
+    showFps: false,
+    hideOthers: false,
+    watchTarget: ""
+};
+
+let fpsFrameCount = 0;
+let currentFpsValue = 60;
+
+function shouldRenderRemotePlayer(remote) {
+    if (!remote) return false;
+    if (commandState.hideOthers) return false;
+    return true;
+}
+
+function getRemotePlayerAlpha(remote) {
+    if (!commandState.watchTarget) return 1;
+    const rName = String(remote.name || "").toLowerCase();
+    return rName.includes(commandState.watchTarget) ? 1 : 0.24;
+}
+
 function draw() {
+    fpsFrameCount += 1;
     if (!ctx || !canvas) return;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
@@ -6018,7 +6079,12 @@ function draw() {
     ctx.globalAlpha = 1;
 
     for (const remote of remotePlayers.values()) {
+        if (!shouldRenderRemotePlayer(remote)) continue;
+        const alpha = getRemotePlayerAlpha(remote);
+        ctx.save();
+        ctx.globalAlpha = alpha;
         drawDogRunner(remote);
+        ctx.restore();
     }
     drawDogRunner(player);
 
@@ -6036,55 +6102,26 @@ function draw() {
         14,
         24
     );
-}
 
-// --- Sistema de 7 Comandos + Pestaña "Comandos" junto a Enviar ---
-const GAME_COMMANDS = [
-    {
-        cmd: "/fps",
-        usage: "/fps",
-        desc: "Muestra u oculta el contador de FPS en la esquina superior derecha del juego."
-    },
-    {
-        cmd: "/ver",
-        usage: "/ver [jugador]",
-        desc: "Resalta a un jugador y vuelve semitransparentes a los demás. Sin nombre, quita el filtro."
-    },
-    {
-        cmd: "/jugadores",
-        usage: "/jugadores <on|off>",
-        desc: "Activa (on) u oculta (off) a los demás jugadores en el mapa para saltar sin estorbos."
-    },
-    {
-        cmd: "/sala",
-        usage: "/sala <nombre>",
-        desc: "Cambia de sala al instante desde el chat (ej. /sala sala-1 o /sala sala-2)."
-    },
-    {
-        cmd: "/reiniciar",
-        usage: "/reiniciar",
-        desc: "Reinicia tu posición al inicio de la ronda actual."
-    },
-    {
-        cmd: "/limpiar",
-        usage: "/limpiar",
-        desc: "Limpia tu ventana local de mensajes del chat."
-    },
-    {
-        cmd: "/ayuda",
-        usage: "/ayuda",
-        desc: "Lista los comandos en el chat o abre la pestaña de Comandos."
+    if (commandState.showFps) {
+        const fpsLabel = `FPS: ${currentFpsValue}`;
+        ctx.save();
+        ctx.font = "bold 12px monospace";
+        const boxW = ctx.measureText(fpsLabel).width + 16;
+        const boxX = canvas.width - boxW - 12;
+        const boxY = 10;
+
+        ctx.fillStyle = "rgba(15, 23, 42, 0.85)";
+        ctx.fillRect(boxX, boxY, boxW, 22);
+        ctx.strokeStyle = "#38bdf8";
+        ctx.lineWidth = 1;
+        ctx.strokeRect(boxX, boxY, boxW, 22);
+
+        ctx.fillStyle = "#38bdf8";
+        ctx.fillText(fpsLabel, boxX + 8, boxY + 15);
+        ctx.restore();
     }
-];
-
-const commandState = {
-    showFps: false,
-    hideOthers: false,
-    watchTarget: ""
-};
-
-let fpsFrameCount = 0;
-let currentFpsValue = 60;
+}
 
 function executeSlashCommand(rawInput) {
     const trimmed = String(rawInput || "").trim();
@@ -6207,479 +6244,428 @@ function ensureCommandsTabUi() {
             display: flex;
             align-items: center;
             justify-content: space-between;
-            margin-bottom: 12px;
-            padding-bottom: 8px;
+            gap: 10px;
+            padding-bottom: 10px;
             border-bottom: 1px solid #1e293b;
+            margin-bottom: 12px;
           }
-          .cmd-item-row {
+          .cmd-tab-list {
             display: flex;
             flex-direction: column;
-            gap: 4px;
-            padding: 10px 12px;
-            margin-bottom: 8px;
+            gap: 8px;
+          }
+          .cmd-tab-item {
+            display: flex;
+            align-items: flex-start;
+            justify-content: space-between;
+            gap: 10px;
+            padding: 10px;
             border-radius: 8px;
             background: #1e293b;
             border: 1px solid #334155;
           }
-          .cmd-item-top {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 8px;
-            flex-wrap: wrap;
-          }
-          .cmd-syntax {
+          .cmd-tab-usage {
             font-family: monospace;
-            font-size: 13px;
+            font-size: 12px;
             font-weight: 700;
             color: #38bdf8;
-            background: #0f172a;
-            padding: 2px 8px;
-            border-radius: 6px;
-            border: 1px solid #1e3a5f;
           }
-          .cmd-run-btn {
-            padding: 4px 9px;
-            font-size: 11px;
-            font-weight: 600;
-            border-radius: 6px;
-            border: 1px solid #0284c7;
-            background: #0369a1;
-            color: #f8fafc;
-            cursor: pointer;
-          }
-          .cmd-run-btn:hover {
-            background: #0284c7;
-          }
-          .cmd-desc {
+          .cmd-tab-desc {
             font-size: 12px;
             color: #cbd5e1;
-            line-height: 1.4;
+            margin-top: 2px;
+          }
+          .cmd-tab-use-btn {
+            padding: 5px 9px;
+            border-radius: 6px;
+            border: 1px solid #38bdf8;
+            background: #0284c7;
+            color: #ffffff;
+            font-size: 11px;
+            font-weight: 700;
+            cursor: pointer;
+            white-space: nowrap;
+          }
+          .cmd-tab-use-btn:hover {
+            background: #0369a1;
           }
         `;
         document.head.appendChild(style);
     }
 
-    if (chatForm) {
-        const sendBtn = chatForm.querySelector('button[type="submit"]');
-        const tabBtn = document.createElement("button");
-        tabBtn.type = "button";
-        tabBtn.id = "openCommandsTabBtn";
-        tabBtn.textContent = "Comandos";
+    const tabBtn = document.createElement("button");
+    tabBtn.type = "button";
+    tabBtn.id = "openCommandsTabBtn";
+    tabBtn.textContent = "Comandos";
+    tabBtn.title = "Ver pestaña de comandos del juego";
 
-        if (sendBtn && sendBtn.parentNode) {
-            sendBtn.insertAdjacentElement("afterend", tabBtn);
+    if (chatForm) {
+        const submitBtn = chatForm.querySelector('button[type="submit"]');
+        if (submitBtn) {
+            submitBtn.insertAdjacentElement("afterend", tabBtn);
         } else {
             chatForm.appendChild(tabBtn);
         }
-
-        tabBtn.addEventListener("click", () => {
-            const cmdModal = document.getElementById("commandsTabModal");
-            if (cmdModal) cmdModal.classList.add("open");
-        });
     }
 
-    if (!document.getElementById("commandsTabModal")) {
-        const modal = document.createElement("div");
+    let modal = document.getElementById("commandsTabModal");
+    if (!modal) {
+        modal = document.createElement("div");
         modal.id = "commandsTabModal";
         modal.className = "cmd-tab-modal";
+        modal.innerHTML = `
+          <div class="cmd-tab-card">
+            <div class="cmd-tab-header">
+              <strong>📜 Pestaña de Comandos</strong>
+              <button type="button" id="closeCommandsTabBtn" class="studio-btn">Cerrar</button>
+            </div>
+            <div class="cmd-tab-list" id="commandsTabList"></div>
+          </div>
+        `;
+        document.body.appendChild(modal);
 
-        const card = document.createElement("div");
-        card.className = "cmd-tab-card";
-
-        const header = document.createElement("div");
-        header.className = "cmd-tab-header";
-
-        const title = document.createElement("strong");
-        title.textContent = "Comandos disponibles (7)";
-        title.style.fontSize = "15px";
-
-        const closeBtn = document.createElement("button");
-        closeBtn.type = "button";
-        closeBtn.textContent = "Cerrar";
-        closeBtn.className = "studio-btn";
-        closeBtn.addEventListener("click", () => {
-            modal.classList.remove("open");
-        });
-
-        header.appendChild(title);
-        header.appendChild(closeBtn);
-        card.appendChild(header);
-
+        const listEl = modal.querySelector("#commandsTabList");
         for (const item of GAME_COMMANDS) {
             const row = document.createElement("div");
-            row.className = "cmd-item-row";
+            row.className = "cmd-tab-item";
 
-            const top = document.createElement("div");
-            top.className = "cmd-item-top";
+            const textWrap = document.createElement("div");
+            const usageEl = document.createElement("div");
+            usageEl.className = "cmd-tab-usage";
+            usageEl.textContent = item.usage;
 
-            const syntax = document.createElement("span");
-            syntax.className = "cmd-syntax";
-            syntax.textContent = item.usage;
+            const descEl = document.createElement("div");
+            descEl.className = "cmd-tab-desc";
+            descEl.textContent = item.desc;
 
-            const runBtn = document.createElement("button");
-            runBtn.type = "button";
-            runBtn.className = "cmd-run-btn";
-            runBtn.textContent = "Probar";
-            runBtn.addEventListener("click", () => {
-                if (item.cmd === "/ver" || item.cmd === "/sala") {
-                    if (chatInput) {
-                        chatInput.value = `${item.cmd} `;
-                        chatInput.focus();
-                    }
-                    modal.classList.remove("open");
-                    return;
-                }
-                executeSlashCommand(item.cmd);
+            textWrap.appendChild(usageEl);
+            textWrap.appendChild(descEl);
+
+            const useBtn = document.createElement("button");
+            useBtn.type = "button";
+            useBtn.className = "cmd-tab-use-btn";
+            useBtn.textContent = "Probar";
+            useBtn.addEventListener("click", () => {
                 modal.classList.remove("open");
+                if (item.cmd === "/fps" || item.cmd === "/reiniciar" || item.cmd === "/limpiar") {
+                    executeSlashCommand(item.cmd);
+                } else if (chatInput) {
+                    chatInput.value = item.cmd === "/ver" ? "/ver " : item.cmd === "/jugadores" ? "/jugadores off" : `${item.cmd} `;
+                    chatInput.focus();
+                }
             });
 
-            top.appendChild(syntax);
-            top.appendChild(runBtn);
-
-            const desc = document.createElement("div");
-            desc.className = "cmd-desc";
-            desc.textContent = item.desc;
-
-            row.appendChild(top);
-            row.appendChild(desc);
-            card.appendChild(row);
+            row.appendChild(textWrap);
+            row.appendChild(useBtn);
+            listEl.appendChild(row);
         }
 
-        modal.appendChild(card);
-        modal.addEventListener("click", (e) => {
-            if (e.target === modal) modal.classList.remove("open");
+        modal.querySelector("#closeCommandsTabBtn").addEventListener("click", () => {
+            modal.classList.remove("open");
         });
-        document.body.appendChild(modal);
+        modal.addEventListener("click", (e) => {
+            if (e.target === modal) {
+                modal.classList.remove("open");
+            }
+        });
     }
 
-    if (chatForm && chatInput && !chatForm.dataset.slashCommandBound) {
-        chatForm.dataset.slashCommandBound = "true";
+    tabBtn.addEventListener("click", () => {
+        modal.classList.add("open");
+    });
+
+    if (chatForm && chatInput && !chatForm.dataset.commandsHooked) {
+        chatForm.dataset.commandsHooked = "1";
         chatForm.addEventListener(
             "submit",
             (e) => {
-                const raw = chatInput.value.trim();
-                if (raw.startsWith("/")) {
-                    e.preventDefault();
-                    e.stopImmediatePropagation();
-                    executeSlashCommand(raw);
-                    chatInput.value = "";
-                    chatInput.blur();
-                }
+                const val = chatInput.value.trim();
+                if (!val.startsWith("/")) return;
+                if (val.toLowerCase().startsWith("/c ")) return;
+                e.preventDefault();
+                e.stopImmediatePropagation();
+                executeSlashCommand(val);
+                chatInput.value = "";
+                chatInput.blur();
             },
             true
         );
     }
 }
 
-function shouldRenderRemotePlayer(remote) {
-    if (!remote) return false;
-    if (commandState.hideOthers) return false;
-    return true;
-}
-
-function getRemotePlayerAlpha(remote) {
-    if (!commandState.watchTarget) return 1;
-    const rName = String(remote.name || "").toLowerCase();
-    return rName.includes(commandState.watchTarget) ? 1 : 0.24;
-}
-
-(function patchDrawForCommands() {
-    if (typeof draw !== "function" || draw._commandsPatched) return;
-    const originalDraw = draw;
-
-    draw = function patchedDraw() {
-        fpsFrameCount += 1;
-
-        if (!ctx || !canvas) {
-            return originalDraw();
-        }
-
-        const activeSolids = editorActive && editorDraft ? editorDraft.solids : solids;
-        const activeHazards = editorActive && editorDraft ? editorDraft.hazards : hazards;
-        const activeSprings = editorActive && editorDraft ? editorDraft.springs : springs;
-        const activeGoal = editorActive && editorDraft ? editorDraft.goal : goal;
-        const activeGem = editorActive && editorDraft ? editorDraft.gem : gem;
-
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-        for (const block of activeSolids) {
-            drawMaterialBlock(block);
-        }
-
-        for (const plat of movingPlatforms) {
-            drawMaterialBlock(plat);
-        }
-
-        for (const plank of guidePlanks) {
-            ctx.globalAlpha = Math.max(0.25, plank.life / plank.maxLife);
-            ctx.fillStyle = "#0284c7";
-            ctx.fillRect(plank.x, plank.y, plank.width, plank.height);
-            ctx.fillStyle = "#7dd3fc";
-            ctx.fillRect(plank.x + 3, plank.y + 3, plank.width - 6, 4);
-        }
-        ctx.globalAlpha = 1;
-
-        for (const sp of activeSprings) {
-            drawSpringPad(sp);
-        }
-
-        for (const h of activeHazards) {
-            drawHazardZone(h);
-        }
-
-        drawDogHouseGoal(activeGoal, Boolean(player.hasGem));
-
-        if (!player.hasGem) {
-            drawBreadShape(activeGem.x, activeGem.y, activeGem.width, activeGem.height);
-        }
-
-        for (const p of particles) {
-            ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
-            ctx.fillStyle = p.color;
-            ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
-        }
-        ctx.globalAlpha = 1;
-
-        for (const remote of remotePlayers.values()) {
-            if (!shouldRenderRemotePlayer(remote)) continue;
-            const alpha = getRemotePlayerAlpha(remote);
-            ctx.save();
-            ctx.globalAlpha = alpha;
-            drawDogRunner(remote);
-            ctx.restore();
-        }
-
-        drawDogRunner(player);
-        drawEditorPreviewOverlay();
-
-        const timeText =
-            currentMode.roundLimit !== null
-                ? `Restante: ${Math.max(0, currentMode.roundLimit - roundTime).toFixed(2)}s`
-                : `Tiempo: ${roundTime.toFixed(2)}s`;
-
-        ctx.fillStyle = "#a8dadc";
-        ctx.font = "13px sans-serif";
-        ctx.fillText(
-            `${netStatus} [${currentRoom} • ${currentMode.label}]  |  ${timeText}  |  Caídas: ${roundDeaths}  —  ${statusMessage}  (R: reiniciar)`,
-            14,
-            24
-        );
-
-        if (commandState.showFps) {
-            const fpsLabel = `FPS: ${currentFpsValue}`;
-            ctx.save();
-            ctx.font = "bold 12px monospace";
-            const boxW = ctx.measureText(fpsLabel).width + 16;
-            const boxX = canvas.width - boxW - 12;
-            const boxY = 10;
-
-            ctx.fillStyle = "rgba(15, 23, 42, 0.85)";
-            ctx.fillRect(boxX, boxY, boxW, 22);
-            ctx.strokeStyle = "#38bdf8";
-            ctx.lineWidth = 1;
-            ctx.strokeRect(boxX, boxY, boxW, 22);
-
-            ctx.fillStyle = "#38bdf8";
-            ctx.fillText(fpsLabel, boxX + 8, boxY + 15);
-            ctx.restore();
-        }
-    };
-
-    draw._commandsPatched = true;
-})();
-
 setInterval(() => {
-    currentFpsValue = Math.max(1, fpsFrameCount);
+    currentFpsValue = fpsFrameCount;
     fpsFrameCount = 0;
 }, 1000);
 
 ensureCommandsTabUi();
 
-// --- Fondo animado de inicio de sesión con los perritos idénticos a los del juego ---
-(function setupLoginBackground() {
-    if (!authModal) return;
+function loop(now) {
+    const dt = Math.min(0.05, (now - lastTime) / 1000);
+    lastTime = now;
 
-    if (!document.getElementById("tfdLoginStyle")) {
-        const style = document.createElement("style");
-        style.id = "tfdLoginStyle";
-        style.textContent = `
-          #authModal.open {
-            background: rgba(8, 12, 20, 0.78) !important;
-          }
-          #tfdLoginCanvas {
-            position: fixed;
-            inset: 0;
-            width: 100vw;
-            height: 100vh;
-            z-index: 0;
-            pointer-events: none;
-            display: none;
-          }
-          #authModal.open #tfdLoginCanvas {
-            display: block;
-          }
-          #authModal .modal-card,
-          #authModal .auth-card,
-          #authModal > div {
-            position: relative;
-            z-index: 1;
-          }
-        `;
-        document.head.appendChild(style);
-    }
+    update(dt);
+    draw();
+    requestAnimationFrame(loop);
+}
 
-    let bgCanvas = document.getElementById("tfdLoginCanvas");
-    if (!bgCanvas) {
-        bgCanvas = document.createElement("canvas");
-        bgCanvas.id = "tfdLoginCanvas";
-        authModal.prepend(bgCanvas);
-    }
+requestAnimationFrame(loop);
 
+// --- Fondo animado en pantalla de inicio / login ---
+function setupLoginBackground() {
+    if (document.getElementById("loginAnimatedBgStyle")) return;
+
+    const style = document.createElement("style");
+    style.id = "loginAnimatedBgStyle";
+    style.textContent = `
+      body.login-bg-active {
+        overflow: hidden;
+      }
+      body.login-bg-active .tfd-scene,
+      body.login-bg-active .game-shell,
+      body.login-bg-active #app,
+      body.login-bg-active main,
+      body.login-bg-active #canvasStage,
+      body.login-bg-active #rightColumn,
+      body.login-bg-active #mapStudioBar,
+      body.login-bg-active .topbar,
+      body.login-bg-active .hud {
+        opacity: 0;
+        pointer-events: none;
+        visibility: hidden;
+      }
+      #loginBgCanvas {
+        position: fixed;
+        inset: 0;
+        width: 100vw;
+        height: 100vh;
+        z-index: 9990;
+        display: none;
+        pointer-events: none;
+      }
+      body.login-bg-active #loginBgCanvas {
+        display: block;
+      }
+      body.login-bg-active #authModal.open {
+        z-index: 9995;
+        background: rgba(6, 10, 18, 0.42);
+        backdrop-filter: blur(3px);
+      }
+    `;
+    document.head.appendChild(style);
+
+    const bgCanvas = document.createElement("canvas");
+    bgCanvas.id = "loginBgCanvas";
+    document.body.appendChild(bgCanvas);
     const bgCtx = bgCanvas.getContext("2d");
-    if (!bgCtx) return;
 
-    let width = 0;
-    let height = 0;
+    const resizeBgCanvas = () => {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        bgCanvas.width = Math.max(1, Math.floor(window.innerWidth * dpr));
+        bgCanvas.height = Math.max(1, Math.floor(window.innerHeight * dpr));
+        if (bgCtx) {
+            bgCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        }
+    };
+    resizeBgCanvas();
+    window.addEventListener("resize", resizeBgCanvas);
 
-    function resize() {
-        width = bgCanvas.width = window.innerWidth;
-        height = bgCanvas.height = window.innerHeight;
-    }
-    resize();
-    window.addEventListener("resize", resize);
-
-    const floorH = 64;
-    const palette = ["#b46535", "#4cc9f0", "#facc15", "#06d6a0", "#f472b6", "#a78bfa", "#fb923c"];
-    const hats = ["none", "crown", "cap", "antenna", "visor", "halo"];
-
-    const dogs = Array.from({ length: 5 }, (_, i) => {
-        const dir = i % 2 === 0 ? 1 : -1;
-        return {
-            x: (width * (i + 1)) / 6,
-            y: 0,
-            vx: dir * (78 + i * 14),
+    const demoDogs = [
+        {
+            name: "Canela",
+            color: "#b46535",
+            hat: "crown",
+            equippedAccessory: "aura_gold",
+            firsts: 420,
+            equippedTitle: "auto",
+            x: 120,
+            y: 300,
+            vx: 145,
             vy: 0,
+            facing: 1,
             width: 28,
             height: 28,
-            facing: dir,
-            color: palette[i % palette.length],
-            hat: hats[i % hats.length],
-            equippedAccessory: "none",
+            onGround: true,
+            isClimbing: false,
+            hasGem: true,
+            stamina: 100,
+            maxStamina: 100,
+            runCycle: 0,
+            runSpeedFactor: 1,
+            idleCycle: 0,
+            jumpTimer: 1.1
+        },
+        {
+            name: "Chispa",
+            color: "#4cc9f0",
+            hat: "visor",
+            equippedAccessory: "aura_frost",
+            firsts: 190,
+            equippedTitle: "auto",
+            x: 340,
+            y: 220,
+            vx: -130,
+            vy: 0,
+            facing: -1,
+            width: 28,
+            height: 28,
             onGround: true,
             isClimbing: false,
             hasGem: false,
-            runCycle: i * 1.4,
+            stamina: 100,
+            maxStamina: 100,
+            runCycle: 1.5,
             runSpeedFactor: 1,
-            idleCycle: i * 0.9,
-            jumpTimer: 1.1 + i * 0.65
-        };
-    });
+            idleCycle: 1.2,
+            jumpTimer: 1.6
+        },
+        {
+            name: "Tostado",
+            color: "#facc15",
+            hat: "antenna",
+            equippedAccessory: "none",
+            firsts: 85,
+            equippedTitle: "auto",
+            x: 560,
+            y: 300,
+            vx: 155,
+            vy: 0,
+            facing: 1,
+            width: 28,
+            height: 28,
+            onGround: true,
+            isClimbing: false,
+            hasGem: false,
+            stamina: 100,
+            maxStamina: 100,
+            runCycle: 2.8,
+            runSpeedFactor: 1,
+            idleCycle: 2.4,
+            jumpTimer: 0.8
+        }
+    ];
 
-    const breads = Array.from({ length: 6 }, (_, i) => ({
-        x: ((i + 1) / 7) * 1200,
-        baseY: 140 + (i % 3) * 85,
-        phase: i * 1.1,
-        w: 28,
-        h: 20
-    }));
+    const clouds = [
+        { x: 0.12, y: 0.16, r: 34, speed: 0.012 },
+        { x: 0.48, y: 0.12, r: 42, speed: 0.008 },
+        { x: 0.82, y: 0.2, r: 30, speed: 0.015 }
+    ];
 
-    function drawMiniDogHouse(x, groundY) {
-        const w = 44;
-        const h = 54;
-        const roofH = 22;
-        const bodyTop = groundY - h + roofH - 4;
-        const bodyH = h - roofH + 4;
+    let prevBgTime = performance.now();
 
-        bgCtx.save();
-        bgCtx.fillStyle = "#15803d";
-        bgCtx.fillRect(x - 3, groundY - 4, w + 6, 5);
+    function renderBgFrame(now) {
+        const dt = Math.min(0.05, (now - prevBgTime) / 1000);
+        prevBgTime = now;
 
-        bgCtx.fillStyle = "#92400e";
-        bgCtx.fillRect(x + 3, bodyTop, w - 6, bodyH - 3);
+        const isLoginOpen = Boolean(authModal && authModal.classList.contains("open"));
+        document.body.classList.toggle("login-bg-active", isLoginOpen);
 
-        bgCtx.fillStyle = "#1e1b18";
-        bgCtx.beginPath();
-        bgCtx.arc(x + w / 2, groundY - 17, 8, Math.PI, 0);
-        bgCtx.lineTo(x + w / 2 + 8, groundY - 3);
-        bgCtx.lineTo(x + w / 2 - 8, groundY - 3);
-        bgCtx.closePath();
-        bgCtx.fill();
+        if (isLoginOpen && bgCtx) {
+            const w = window.innerWidth;
+            const h = window.innerHeight;
+            const groundY = Math.round(h * 0.78);
 
-        bgCtx.fillStyle = "#b91c1c";
-        bgCtx.beginPath();
-        bgCtx.moveTo(x - 4, bodyTop + 2);
-        bgCtx.lineTo(x + w / 2, groundY - h);
-        bgCtx.lineTo(x + w + 4, bodyTop + 2);
-        bgCtx.closePath();
-        bgCtx.fill();
-        bgCtx.restore();
-    }
+            const skyGrad = bgCtx.createLinearGradient(0, 0, 0, h);
+            skyGrad.addColorStop(0, "#090d16");
+            skyGrad.addColorStop(0.65, "#132238");
+            skyGrad.addColorStop(1, "#1b2e4b");
+            bgCtx.fillStyle = skyGrad;
+            bgCtx.fillRect(0, 0, w, h);
 
-    let prev = performance.now();
-    function loop(now) {
-        const dt = Math.min(0.05, (now - prev) / 1000);
-        prev = now;
+            bgCtx.fillStyle = "rgba(250, 204, 21, 0.14)";
+            bgCtx.beginPath();
+            bgCtx.arc(w * 0.84, h * 0.18, 54, 0, Math.PI * 2);
+            bgCtx.fill();
 
-        if (authModal.classList.contains("open")) {
-            const groundY = height - floorH;
+            bgCtx.fillStyle = "#fde047";
+            bgCtx.beginPath();
+            bgCtx.arc(w * 0.84, h * 0.18, 32, 0, Math.PI * 2);
+            bgCtx.fill();
 
-            const grad = bgCtx.createLinearGradient(0, 0, 0, groundY);
-            grad.addColorStop(0, "#0b132b");
-            grad.addColorStop(1, "#1c2541");
-            bgCtx.fillStyle = grad;
-            bgCtx.fillRect(0, 0, width, groundY);
-
-            bgCtx.fillStyle = "#14532d";
-            bgCtx.fillRect(0, groundY - 6, width, 6);
-            bgCtx.fillStyle = "#6b4423";
-            bgCtx.fillRect(0, groundY, width, floorH);
-
-            drawMiniDogHouse(Math.max(40, width - 110), groundY);
-
-            for (const b of breads) {
-                const bx = (b.x % Math.max(240, width - 80)) + 20;
-                const by = b.baseY + Math.sin(now * 0.0025 + b.phase) * 10;
-                drawBreadShapeOnContext(bgCtx, bx, by, b.w, b.h);
+            for (const c of clouds) {
+                c.x += c.speed * dt;
+                if (c.x > 1.15) c.x = -0.15;
+                const cx = c.x * w;
+                const cy = c.y * h;
+                bgCtx.fillStyle = "rgba(148, 163, 184, 0.14)";
+                bgCtx.beginPath();
+                bgCtx.arc(cx, cy, c.r, 0, Math.PI * 2);
+                bgCtx.arc(cx + c.r * 0.7, cy + 4, c.r * 0.75, 0, Math.PI * 2);
+                bgCtx.arc(cx - c.r * 0.7, cy + 5, c.r * 0.7, 0, Math.PI * 2);
+                bgCtx.fill();
             }
 
-            for (const d of dogs) {
-                d.idleCycle += dt * 4.5;
-                d.jumpTimer -= dt;
+            const plat1 = { x: w * 0.18, y: groundY - 95, width: Math.min(180, w * 0.22), height: 18 };
+            const plat2 = { x: w * 0.58, y: groundY - 145, width: Math.min(190, w * 0.22), height: 18 };
+            const platforms = [plat1, plat2];
 
-                if (d.onGround && d.jumpTimer <= 0) {
-                    d.vy = -440;
-                    d.onGround = false;
-                    d.jumpTimer = 1.4 + Math.random() * 1.4;
+            for (const p of platforms) {
+                bgCtx.fillStyle = "#6b4423";
+                bgCtx.fillRect(p.x, p.y, p.width, p.height);
+                bgCtx.fillStyle = "#8d5b32";
+                bgCtx.fillRect(p.x + 2, p.y + 2, Math.max(0, p.width - 4), 4);
+            }
+
+            bgCtx.fillStyle = "#1e293b";
+            bgCtx.fillRect(0, groundY, w, h - groundY);
+            bgCtx.fillStyle = "#22c55e";
+            bgCtx.fillRect(0, groundY, w, 6);
+
+            const breadX = plat2.x + plat2.width * 0.5 - 14;
+            const breadY = plat2.y - 26 + Math.sin(now * 0.005) * 4;
+            drawBreadShapeOnContext(bgCtx, breadX, breadY, 28, 18);
+
+            for (const dog of demoDogs) {
+                if (dog.y > groundY - dog.height && dog.vy >= 0) {
+                    dog.y = groundY - dog.height;
+                    dog.vy = 0;
+                    dog.onGround = true;
                 }
 
-                d.x += d.vx * dt;
-                if (d.x < 18) {
-                    d.x = 18;
-                    d.vx = Math.abs(d.vx);
-                    d.facing = 1;
-                } else if (d.x > width - 48) {
-                    d.x = Math.max(24, width - 48);
-                    d.vx = -Math.abs(d.vx);
-                    d.facing = -1;
+                dog.jumpTimer -= dt;
+                if (dog.jumpTimer <= 0 && dog.onGround) {
+                    dog.vy = -470;
+                    dog.onGround = false;
+                    dog.jumpTimer = 1.15 + Math.random() * 1.1;
                 }
 
-                if (!d.onGround) {
-                    d.vy += 1250 * dt;
-                    d.y += d.vy * dt;
-                    if (d.y >= groundY - d.height) {
-                        d.y = groundY - d.height;
-                        d.vy = 0;
-                        d.onGround = true;
+                dog.vy += 1200 * dt;
+                dog.x += dog.vx * dt;
+                dog.y += dog.vy * dt;
+
+                if (dog.x < 24) {
+                    dog.x = 24;
+                    dog.vx = Math.abs(dog.vx);
+                    dog.facing = 1;
+                } else if (dog.x > w - 52) {
+                    dog.x = w - 52;
+                    dog.vx = -Math.abs(dog.vx);
+                    dog.facing = -1;
+                }
+
+                dog.onGround = false;
+                for (const p of platforms) {
+                    if (
+                        dog.vy >= 0 &&
+                        dog.x + dog.width > p.x &&
+                        dog.x < p.x + p.width &&
+                        dog.y + dog.height >= p.y &&
+                        dog.y + dog.height <= p.y + p.height + 10
+                    ) {
+                        dog.y = p.y - dog.height;
+                        dog.vy = 0;
+                        dog.onGround = true;
                     }
-                } else {
-                    d.y = groundY - d.height;
                 }
 
-                d.runSpeedFactor = d.onGround ? 1.05 : 0.85;
-                d.runCycle += dt * 16.5 * d.runSpeedFactor;
+                if (dog.y >= groundY - dog.height) {
+                    dog.y = groundY - dog.height;
+                    dog.vy = 0;
+                    dog.onGround = true;
+                }
 
-                renderDogSpriteOnContext(bgCtx, d, {
+                updateRunnerAnimation(dog, dt, Math.abs(dog.vx));
+                renderDogSpriteOnContext(bgCtx, dog, {
                     showLabels: false,
                     showGuideOutline: false,
                     isGuide: false
@@ -6687,18 +6673,10 @@ ensureCommandsTabUi();
             }
         }
 
-        requestAnimationFrame(loop);
+        requestAnimationFrame(renderBgFrame);
     }
 
-    requestAnimationFrame(loop);
-})();
-
-function frame(now) {
-    const dt = Math.min(0.05, (now - lastTime) / 1000);
-    lastTime = now;
-    update(dt);
-    draw();
-    requestAnimationFrame(frame);
+    requestAnimationFrame(renderBgFrame);
 }
 
-requestAnimationFrame(frame);
+setupLoginBackground();
