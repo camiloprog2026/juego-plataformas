@@ -6583,6 +6583,12 @@ function getRemotePlayerAlpha(remote) {
         const activeGem = editorActive && editorDraft ? editorDraft.gem : gem;
 
         ctx.clearRect(0, 0, canvas.width, canvas.height);
+        drawDogThemedBackground(
+            ctx,
+            canvas,
+            performance.now() / 1000,
+            typeof currentMapIndex !== "undefined" ? currentMapIndex : 0
+        );
 
         for (const block of activeSolids) {
             drawMaterialBlock(block);
