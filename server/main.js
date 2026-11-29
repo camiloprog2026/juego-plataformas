@@ -6702,12 +6702,13 @@ function frame(now) {
 }
 
 requestAnimationFrame(frame);
-// audio.js — Música ambiental y efectos de sonido (Web Audio API) sin tocar main.js
+// --- Música dinámica por mapa (cambia según currentMapIndex) y SFX (Web Audio API) ---
 (function () {
     const AUDIO_PREF_KEY = "plataformas_audio_prefs_v1";
 
     const prefs = {
         muted: false,
+        musicEnabled: true,
         musicVol: 0.14,
         sfxVol: 0.28
     };
@@ -6716,6 +6717,7 @@ requestAnimationFrame(frame);
         const saved = JSON.parse(localStorage.getItem(AUDIO_PREF_KEY) || "null");
         if (saved && typeof saved === "object") {
             if (typeof saved.muted === "boolean") prefs.muted = saved.muted;
+            if (typeof saved.musicEnabled === "boolean") prefs.musicEnabled = saved.musicEnabled;
             if (typeof saved.musicVol === "number") prefs.musicVol = Math.max(0, Math.min(1, saved.musicVol));
             if (typeof saved.sfxVol === "number") prefs.sfxVol = Math.max(0, Math.min(1, saved.sfxVol));
         }
@@ -6727,27 +6729,103 @@ requestAnimationFrame(frame);
         } catch (_) { }
     }
 
+    // Pistas musicales distintas para rotar conforme cambian los mapas
+    const MAP_TRACKS = [
+        {
+            name: "Brisa de Hueso (Do Mayor)",
+            stepMs: 220,
+            melodyWave: "triangle",
+            bassWave: "sine",
+            melodyGain: 0.24,
+            bassGain: 0.26,
+            melody: [
+                523.25, 659.25, 783.99, 659.25,
+                587.33, 698.46, 880.00, 698.46,
+                493.88, 587.33, 783.99, 587.33,
+                523.25, 659.25, 783.99, 1046.50
+            ],
+            bass: [
+                130.81, 130.81, 130.81, 130.81,
+                146.83, 146.83, 146.83, 146.83,
+                123.47, 123.47, 123.47, 123.47,
+                130.81, 130.81, 196.00, 130.81
+            ]
+        },
+        {
+            name: "Choco-Trote (Sol Mayor)",
+            stepMs: 195,
+            melodyWave: "square",
+            bassWave: "triangle",
+            melodyGain: 0.13,
+            bassGain: 0.24,
+            melody: [
+                392.00, 493.88, 587.33, 783.99,
+                659.25, 587.33, 493.88, 587.33,
+                440.00, 523.25, 659.25, 523.25,
+                392.00, 440.00, 493.88, 587.33
+            ],
+            bass: [
+                196.00, 196.00, 146.83, 146.83,
+                164.81, 164.81, 146.83, 146.83,
+                110.00, 110.00, 130.81, 130.81,
+                196.00, 146.83, 196.00, 196.00
+            ]
+        },
+        {
+            name: "Cascada Ágil (La Menor)",
+            stepMs: 180,
+            melodyWave: "triangle",
+            bassWave: "sine",
+            melodyGain: 0.25,
+            bassGain: 0.28,
+            melody: [
+                440.00, 523.25, 659.25, 880.00,
+                783.99, 659.25, 587.33, 659.25,
+                523.25, 659.25, 783.99, 659.25,
+                587.33, 493.88, 440.00, 329.63
+            ],
+            bass: [
+                110.00, 110.00, 110.00, 110.00,
+                130.81, 130.81, 130.81, 130.81,
+                98.00, 98.00, 98.00, 98.00,
+                110.00, 110.00, 82.41, 110.00
+            ]
+        },
+        {
+            name: "Cruce de Lava (Re Menor / Tensión)",
+            stepMs: 170,
+            melodyWave: "sawtooth",
+            bassWave: "triangle",
+            melodyGain: 0.12,
+            bassGain: 0.25,
+            melody: [
+                293.66, 349.23, 440.00, 523.25,
+                440.00, 349.23, 329.63, 440.00,
+                293.66, 392.00, 466.16, 440.00,
+                349.23, 329.63, 293.66, 220.00
+            ],
+            bass: [
+                73.42, 73.42, 146.83, 73.42,
+                87.31, 87.31, 82.41, 82.41,
+                73.42, 73.42, 116.54, 110.00,
+                87.31, 82.41, 73.42, 73.42
+            ]
+        }
+    ];
+
     let audioCtx = null;
     let masterGain = null;
     let musicGain = null;
     let sfxGain = null;
     let musicTimer = null;
     let stepIndex = 0;
+    let activeTrackIdx = -1;
+    let lastObservedMapIdx = typeof currentMapIndex !== "undefined" ? currentMapIndex : 0;
 
-    // Secuencia melódica alegre y ligera en Do mayor / La menor (estilo arcade/plataformas)
-    const MELODY_NOTES = [
-        523.25, 659.25, 783.99, 659.25, // C5, E5, G5, E5
-        587.33, 698.46, 880.00, 698.46, // D5, F5, A5, F5
-        493.88, 587.33, 783.99, 587.33, // B4, D5, G5, D5
-        523.25, 659.25, 783.99, 1046.50 // C5, E5, G5, C6
-    ];
-
-    const BASS_NOTES = [
-        130.81, 130.81, 130.81, 130.81, // C3
-        146.83, 146.83, 146.83, 146.83, // D3
-        123.47, 123.47, 123.47, 123.47, // B2
-        130.81, 130.81, 196.00, 130.81  // C3, G3, C3
-    ];
+    function getTrackForMap(mapIdx) {
+        const safeIdx = Math.abs(Number(mapIdx) || 0) % MAP_TRACKS.length;
+        return { index: safeIdx, track: MAP_TRACKS[safeIdx] };
+    }
 
     function ensureAudioContext() {
         const AudioContextClass = window.AudioContext || window.webkitAudioContext;
@@ -6775,13 +6853,15 @@ requestAnimationFrame(frame);
     function applyGainValues() {
         if (!audioCtx || !masterGain || !musicGain || !sfxGain) return;
         const now = audioCtx.currentTime;
+        const effectiveMusicVol = prefs.musicEnabled ? prefs.musicVol : 0;
         masterGain.gain.setTargetAtTime(prefs.muted ? 0 : 1, now, 0.02);
-        musicGain.gain.setTargetAtTime(prefs.musicVol, now, 0.04);
+        musicGain.gain.setTargetAtTime(effectiveMusicVol, now, 0.03);
         sfxGain.gain.setTargetAtTime(prefs.sfxVol, now, 0.02);
     }
 
     function playTone({ freq = 440, endFreq = null, type = "sine", duration = 0.12, gainPeak = 0.35, delay = 0, bus = "sfx" }) {
         if (prefs.muted) return;
+        if (bus === "music" && !prefs.musicEnabled) return;
         const ctx = ensureAudioContext();
         if (!ctx) return;
 
@@ -6840,7 +6920,6 @@ requestAnimationFrame(frame);
         src.stop(ctx.currentTime + duration + 0.01);
     }
 
-    // --- Efectos de sonido del juego ---
     const SFX = {
         jump(isWallJump = false) {
             if (isWallJump) {
@@ -6881,30 +6960,54 @@ requestAnimationFrame(frame);
         }
     };
 
-    // --- Bucle musical ---
+    function syncMusicToCurrentMap(forceRestart = false) {
+        const curMapIdx = typeof currentMapIndex !== "undefined" ? currentMapIndex : 0;
+        const { index: nextTrackIdx, track } = getTrackForMap(curMapIdx);
+
+        if (nextTrackIdx !== activeTrackIdx || forceRestart) {
+            activeTrackIdx = nextTrackIdx;
+            stepIndex = 0;
+
+            if (musicTimer !== null) {
+                clearInterval(musicTimer);
+                musicTimer = null;
+            }
+            startMusicLoop(track);
+        }
+    }
+
     function tickMusic() {
-        if (prefs.muted) return;
+        const curMapIdx = typeof currentMapIndex !== "undefined" ? currentMapIndex : 0;
+        if (curMapIdx !== lastObservedMapIdx) {
+            lastObservedMapIdx = curMapIdx;
+            syncMusicToCurrentMap(false);
+            return;
+        }
+
+        if (prefs.muted || !prefs.musicEnabled) return;
         const ctx = ensureAudioContext();
         if (!ctx || ctx.state !== "running") return;
 
-        const idx = stepIndex % MELODY_NOTES.length;
-        const melFreq = MELODY_NOTES[idx];
-        const bassFreq = BASS_NOTES[idx];
+        const { track } = getTrackForMap(curMapIdx);
+        const idx = stepIndex % track.melody.length;
+        const melFreq = track.melody[idx];
+        const bassFreq = track.bass[idx % track.bass.length];
+        const stepSec = (track.stepMs / 1000) * 0.85;
 
         playTone({
             freq: melFreq,
-            type: "triangle",
-            duration: 0.16,
-            gainPeak: 0.24,
+            type: track.melodyWave || "triangle",
+            duration: stepSec,
+            gainPeak: track.melodyGain || 0.22,
             bus: "music"
         });
 
         if (idx % 2 === 0) {
             playTone({
                 freq: bassFreq,
-                type: "sine",
-                duration: 0.28,
-                gainPeak: 0.26,
+                type: track.bassWave || "sine",
+                duration: stepSec * 1.6,
+                gainPeak: track.bassGain || 0.25,
                 bus: "music"
             });
         }
@@ -6912,23 +7015,48 @@ requestAnimationFrame(frame);
         stepIndex += 1;
     }
 
-    function startMusicLoop() {
+    function startMusicLoop(trackOverride = null) {
         if (musicTimer !== null) return;
-        // 135 BPM aprox -> corcheas cada ~222ms
-        musicTimer = setInterval(tickMusic, 222);
+        const curMapIdx = typeof currentMapIndex !== "undefined" ? currentMapIndex : 0;
+        const track = trackOverride || getTrackForMap(curMapIdx).track;
+        musicTimer = setInterval(tickMusic, track.stepMs || 210);
     }
 
-    // Desbloquear AudioContext en el primer gesto del usuario
+    function setMusicEnabled(enabled) {
+        prefs.musicEnabled = Boolean(enabled);
+        savePrefs();
+        ensureAudioContext();
+        applyGainValues();
+        if (prefs.musicEnabled && !prefs.muted) {
+            syncMusicToCurrentMap(true);
+        }
+        refreshAudioButtons();
+    }
+
+    function toggleMusic() {
+        setMusicEnabled(!prefs.musicEnabled);
+    }
+
     function unlockOnGesture() {
         ensureAudioContext();
+        syncMusicToCurrentMap(false);
         startMusicLoop();
     }
     window.addEventListener("pointerdown", unlockOnGesture, { passive: true });
     window.addEventListener("keydown", unlockOnGesture, { passive: true });
 
-    // --- Enganches no invasivos sobre funciones/objetos de main.js ---
     function bindGameHooks() {
-        // 1. Detectar salto normal y wall-jump observando vy / wallJumpLock en update()
+        if (typeof window.applyWorldData === "function" && !window.applyWorldData._audioHooked) {
+            const origApplyWorldData = window.applyWorldData;
+            window.applyWorldData = function patchedApplyWorldData(mapData, customMessage) {
+                const res = origApplyWorldData(mapData, customMessage);
+                lastObservedMapIdx = typeof currentMapIndex !== "undefined" ? currentMapIndex : 0;
+                syncMusicToCurrentMap(true);
+                return res;
+            };
+            window.applyWorldData._audioHooked = true;
+        }
+
         if (typeof window.update === "function" && !window.update._audioHooked) {
             const origUpdate = window.update;
             window.update = function patchedUpdate(dt) {
@@ -6951,7 +7079,6 @@ requestAnimationFrame(frame);
             window.update._audioHooked = true;
         }
 
-        // 2. Detectar rebote en trampolín
         if (typeof window.stepRunner === "function" && !window.stepRunner._audioHooked) {
             const origStepRunner = window.stepRunner;
             window.stepRunner = function patchedStepRunner(runner, controls, dt) {
@@ -6970,7 +7097,6 @@ requestAnimationFrame(frame);
             window.stepRunner._audioHooked = true;
         }
 
-        // 3. Detectar caída / lava / vacío
         if (typeof window.respawnPlayer === "function" && !window.respawnPlayer._audioHooked) {
             const origRespawn = window.respawnPlayer;
             window.respawnPlayer = function patchedRespawn(reason) {
@@ -6980,7 +7106,6 @@ requestAnimationFrame(frame);
             window.respawnPlayer._audioHooked = true;
         }
 
-        // 4. Detectar colocación de puente del guía
         if (typeof window.placeGuidePlank === "function" && !window.placeGuidePlank._audioHooked) {
             const origPlace = window.placeGuidePlank;
             window.placeGuidePlank = function patchedPlace(wx, wy) {
@@ -6995,7 +7120,6 @@ requestAnimationFrame(frame);
             window.placeGuidePlank._audioHooked = true;
         }
 
-        // 5. Detectar mensaje de chat o victoria de ronda
         if (typeof window.appendSystemMessage === "function" && !window.appendSystemMessage._audioHooked) {
             const origSysMsg = window.appendSystemMessage;
             window.appendSystemMessage = function patchedSysMsg(text) {
@@ -7017,45 +7141,81 @@ requestAnimationFrame(frame);
         }
     }
 
-    // --- Botón flotante discreto para silenciar / ajustar audio ---
-    function ensureAudioControlButton() {
-        if (document.getElementById("audioToggleBtn")) return;
+    function refreshAudioButtons() {
+        const musicBtn = document.getElementById("musicToggleBtn");
+        const muteBtn = document.getElementById("audioToggleBtn");
 
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.id = "audioToggleBtn";
-        btn.style.cssText = [
-            "position:fixed",
-            "bottom:14px",
-            "right:14px",
-            "z-index:9998",
-            "padding:7px 11px",
-            "border-radius:8px",
-            "border:1px solid #334155",
-            "background:#0f172a",
-            "color:#f8fafc",
-            "font-size:12px",
-            "font-weight:700",
-            "cursor:pointer",
-            "box-shadow:0 6px 18px rgba(0,0,0,0.4)"
-        ].join(";");
-
-        function refreshBtnLabel() {
-            btn.textContent = prefs.muted ? "🔇 Audio OFF" : "🔊 Música y SFX";
+        if (musicBtn) {
+            musicBtn.textContent = prefs.musicEnabled ? "🎵 Música: ON" : "🎵 Música: OFF";
+            musicBtn.style.borderColor = prefs.musicEnabled ? "#0284c7" : "#475569";
+            musicBtn.style.background = prefs.musicEnabled ? "#0c4a6e" : "#1e293b";
         }
 
-        btn.addEventListener("click", () => {
-            prefs.muted = !prefs.muted;
-            savePrefs();
-            ensureAudioContext();
-            applyGainValues();
-            startMusicLoop();
-            refreshBtnLabel();
-        });
-
-        refreshBtnLabel();
-        document.body.appendChild(btn);
+        if (muteBtn) {
+            muteBtn.textContent = prefs.muted ? "🔇 Audio OFF" : "🔊 Música y SFX";
+        }
     }
+
+    function ensureAudioControlButton() {
+        if (!document.getElementById("audioControlsDock")) {
+            const dock = document.createElement("div");
+            dock.id = "audioControlsDock";
+            dock.style.cssText = [
+                "position:fixed",
+                "bottom:14px",
+                "right:14px",
+                "z-index:9998",
+                "display:flex",
+                "gap:6px"
+            ].join(";");
+
+            const sharedStyle = [
+                "padding:7px 11px",
+                "border-radius:8px",
+                "border:1px solid #334155",
+                "background:#0f172a",
+                "color:#f8fafc",
+                "font-size:12px",
+                "font-weight:700",
+                "cursor:pointer",
+                "box-shadow:0 6px 18px rgba(0,0,0,0.4)"
+            ].join(";");
+
+            const musicBtn = document.createElement("button");
+            musicBtn.type = "button";
+            musicBtn.id = "musicToggleBtn";
+            musicBtn.style.cssText = sharedStyle;
+            musicBtn.addEventListener("click", toggleMusic);
+
+            const muteBtn = document.createElement("button");
+            muteBtn.type = "button";
+            muteBtn.id = "audioToggleBtn";
+            muteBtn.style.cssText = sharedStyle;
+            muteBtn.addEventListener("click", () => {
+                prefs.muted = !prefs.muted;
+                savePrefs();
+                ensureAudioContext();
+                applyGainValues();
+                if (!prefs.muted && prefs.musicEnabled) {
+                    syncMusicToCurrentMap(true);
+                }
+                refreshAudioButtons();
+            });
+
+            dock.appendChild(musicBtn);
+            dock.appendChild(muteBtn);
+            document.body.appendChild(dock);
+        }
+
+        refreshAudioButtons();
+    }
+
+    window.GameAudio = {
+        setMusicEnabled,
+        toggleMusic,
+        isMusicEnabled: () => prefs.musicEnabled,
+        getCurrentTrackName: () => getTrackForMap(typeof currentMapIndex !== "undefined" ? currentMapIndex : 0).track.name
+    };
 
     if (document.readyState === "loading") {
         document.addEventListener("DOMContentLoaded", () => {
@@ -7067,6 +7227,8 @@ requestAnimationFrame(frame);
         bindGameHooks();
     }
 
-    // Reintentar enganchar una vez que main.js haya definido todas sus funciones globales
-    setTimeout(bindGameHooks, 200);
+    setTimeout(() => {
+        bindGameHooks();
+        syncMusicToCurrentMap(true);
+    }, 200);
 })();
