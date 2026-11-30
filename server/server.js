@@ -291,6 +291,7 @@ function getOrCreateRoom(roomName) {
             roundClaimed: false,
             roundWinnerId: null,
             roundAdvancing: false,
+            nextRoundTimer: null,
             guideId: null,
             planks: []
         });
@@ -412,6 +413,11 @@ function syncAllClientsClanState() {
 function advanceRoomRound(room, reason = "round_complete") {
     if (!room || room.roundAdvancing) return;
     room.roundAdvancing = true;
+
+    if (room.nextRoundTimer) {
+        clearTimeout(room.nextRoundTimer);
+        room.nextRoundTimer = null;
+    }
 
     const rotCount = Math.max(1, getRoomRotationCount(room.name));
     room.mapIndex = (room.mapIndex + 1) % rotCount;
@@ -1528,6 +1534,13 @@ wss.on("connection", (ws) => {
                 account: winnerAccountPublic,
                 leaderboard: getLeaderboardData()
             });
+
+            if (room.nextRoundTimer) {
+                clearTimeout(room.nextRoundTimer);
+            }
+            room.nextRoundTimer = setTimeout(() => {
+                advanceRoomRound(room, "round_won_auto");
+            }, 4000);
         } else if (msg.type === "round_complete") {
             const room = getOrCreateRoom(client.room);
             const elapsedSinceStart = (Date.now() - room.roundStartTime) / 1000;
