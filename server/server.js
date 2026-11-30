@@ -252,6 +252,7 @@ function getOrCreateRoom(roomName) {
             mapIndex: 0,
             roundStartTime: Date.now(),
             roundClaimed: false,
+            roundAdvancing: false,
             guideId: null,
             planks: []
         });
@@ -369,6 +370,39 @@ function syncAllClientsClanState() {
     }
 }
 
+function advanceRoomRound(room, reason = "round_complete") {
+    if (!room || room.roundAdvancing) return;
+    room.roundAdvancing = true;
+
+    const rotCount = Math.max(1, getRoomRotationCount(room.name));
+    room.mapIndex = (room.mapIndex + 1) % rotCount;
+    room.roundStartTime = Date.now();
+    room.roundClaimed = false;
+    room.planks = [];
+
+    const nextGuideId = rotateRoomGuide(room);
+    for (const rc of getRoomClients(room.name)) {
+        rc.state.hasGem = false;
+        rc.state.x = 110;
+        rc.state.y = 340;
+        rc.state.isClimbing = false;
+    }
+
+    broadcastToRoom(room.name, {
+        type: "round_advanced",
+        reason,
+        mapIndex: room.mapIndex,
+        roundElapsed: 0,
+        nextGuideId,
+        approvedCustomMaps: approvedMapsDb,
+        leaderboard: getLeaderboardData()
+    });
+
+    setTimeout(() => {
+        room.roundAdvancing = false;
+    }, 800);
+}
+
 function joinClientToRoom(client, targetRoomName) {
     const cleanTarget = String(targetRoomName || "sala-1")
         .trim()
@@ -445,32 +479,10 @@ setInterval(() => {
 
         const mode = resolveRoomMode(room.name);
         const roomClients = getRoomClients(room.name);
-        if (mode.roundLimit !== null && roomClients.length > 0 && !room.roundClaimed) {
+        if (mode.roundLimit !== null && roomClients.length > 0 && !room.roundAdvancing) {
             const elapsed = (now - room.roundStartTime) / 1000;
             if (elapsed >= mode.roundLimit) {
-                room.roundClaimed = true;
-                const rotCount = Math.max(1, getRoomRotationCount(room.name));
-                room.mapIndex = (room.mapIndex + 1) % rotCount;
-                room.roundStartTime = now;
-                room.planks = [];
-                const nextGuideId = rotateRoomGuide(room);
-
-                for (const rc of roomClients) {
-                    rc.state.hasGem = false;
-                }
-
-                broadcastToRoom(room.name, {
-                    type: "round_won",
-                    winnerId: null,
-                    winnerName: "Nadie (Tiempo agotado)",
-                    winTime: mode.roundLimit.toFixed(2),
-                    nextMapIndex: room.mapIndex,
-                    nextGuideId,
-                    approvedCustomMaps: approvedMapsDb,
-                    leaderboard: getLeaderboardData()
-                });
-
-                room.roundClaimed = false;
+                advanceRoomRound(room, `Tiempo agotado (${mode.roundLimit}s)`);
             }
         }
     }
@@ -1418,28 +1430,28 @@ wss.on("connection", (ws) => {
                 }
             }
 
-            room.mapIndex = nextMapIndex;
-            room.roundStartTime = Date.now();
-            room.planks = [];
-            const nextGuideId = rotateRoomGuide(room);
-
-            for (const rc of getRoomClients(room.name)) {
-                rc.state.hasGem = false;
-            }
-
             broadcastToRoom(room.name, {
                 type: "round_won",
                 winnerId: client.id,
                 winnerName,
                 winTime,
                 nextMapIndex,
-                nextGuideId,
+                nextGuideId: room.guideId || null,
                 approvedCustomMaps: approvedMapsDb,
                 account: winnerAccountPublic,
                 leaderboard: getLeaderboardData()
             });
-
-            room.roundClaimed = false;
+        } else if (msg.type === "round_complete") {
+            const room = getOrCreateRoom(client.room);
+            const elapsedSinceStart = (Date.now() - room.roundStartTime) / 1000;
+            if (
+                elapsedSinceStart < 1.2 &&
+                typeof msg.expectedMapIndex === "number" &&
+                msg.expectedMapIndex !== room.mapIndex
+            ) {
+                return;
+            }
+            advanceRoomRound(room, msg.reason || "round_complete");
         }
     });
 
