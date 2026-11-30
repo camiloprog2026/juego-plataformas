@@ -7419,7 +7419,7 @@ requestAnimationFrame(frame);
         syncMusicToCurrentMap(true);
     }, 200);
 })();
-// --- Lista de llegada estilo TFM + First exclusivo del #1 + fin al llegar todos o máx 63s (1m 3s) ---
+// --- Lista de llegada estilo TFM + First exclusivo del #1 + jugador quieto en casita + fin al llegar todos o máx 63s ---
 (function () {
     const MAX_ROUND_DURATION_SEC = 63; // 1 minuto y 3 segundos máximo por partida
     let arrivalsThisRound = [];
@@ -7428,6 +7428,41 @@ requestAnimationFrame(frame);
     let firstClaimedThisRound = false;
     let firstWinnerIdThisRound = null;
     let lastKnownRoundRef = typeof roundTime !== "undefined" ? roundTime : 0;
+
+    let localPlayerFinishedRound = false;
+    let lockedGoalSpot = null;
+
+    function getGoalAnchorCoords() {
+        if (typeof goal === "undefined" || !goal) {
+            return {
+                x: typeof player !== "undefined" ? player.x : 706,
+                y: typeof player !== "undefined" ? player.y : 326
+            };
+        }
+        const pw = typeof player !== "undefined" && player.width ? player.width : 28;
+        const ph = typeof player !== "undefined" && player.height ? player.height : 28;
+        const ax = Math.round(goal.x + (goal.width - pw) / 2);
+        const ay = Math.round(goal.y + goal.height - ph);
+        return { x: ax, y: ay };
+    }
+
+    function freezeLocalPlayerInGoal() {
+        if (typeof player === "undefined" || !player) return;
+        if (!lockedGoalSpot) {
+            lockedGoalSpot = getGoalAnchorCoords();
+        }
+        localPlayerFinishedRound = true;
+        player.x = lockedGoalSpot.x;
+        player.y = lockedGoalSpot.y;
+        player.vx = 0;
+        player.vy = 0;
+        player.onGround = true;
+        player.isClimbing = false;
+        player.wallJumpLock = 0;
+        player.wallJumpCooldown = 0;
+        player.runSpeedFactor = 0;
+        player.runCycle = 0;
+    }
 
     function ensureArrivalBoardUi() {
         if (!document.getElementById("tfmArrivalStyle")) {
@@ -7589,6 +7624,8 @@ requestAnimationFrame(frame);
         roundFinishedByCondition = false;
         firstClaimedThisRound = false;
         firstWinnerIdThisRound = null;
+        localPlayerFinishedRound = false;
+        lockedGoalSpot = null;
         lastKnownRoundRef = Number(newRoundTime) || 0;
         if (typeof claimedThisRound !== "undefined") {
             claimedThisRound = false;
@@ -7657,7 +7694,7 @@ requestAnimationFrame(frame);
     }
 
     function patchRoundFlow() {
-        // 1. Limpiar lista y resetear First al cargar o aplicar un mapa nuevo
+        // 1. Limpiar lista y liberar jugador al cargar o aplicar un mapa nuevo
         if (typeof window.applyWorldData === "function" && !window.applyWorldData._tfmRoundHooked) {
             const origApply = window.applyWorldData;
             window.applyWorldData = function tfmApplyWorldData(mapData, customMessage) {
@@ -7668,17 +7705,32 @@ requestAnimationFrame(frame);
             window.applyWorldData._tfmRoundHooked = true;
         }
 
-        // 2. Registrar llegada del jugador local sin otorgar First a quienes lleguen después del #1
+        // 2. Mantener quieto en la casita al jugador que ya terminó y registrar su llegada
         if (typeof window.update === "function" && !window.update._tfmRoundHooked) {
             const origUpdate = window.update;
             window.update = function tfmUpdate(dt) {
                 const hadGemBefore = typeof player !== "undefined" ? Boolean(player.hasGem) : false;
                 const myId = typeof mySocketId !== "undefined" && mySocketId ? String(mySocketId) : "local_player";
-                const alreadyArrivedBefore = arrivedIdsSet.has(myId);
+                const alreadyArrivedBefore = arrivedIdsSet.has(myId) || localPlayerFinishedRound;
 
-                // Evitar que el update base dispare claim_first si ya hubo un First o si no es el primero
+                // Si ya llegó a la casita, guardar posición y congelar controles durante stepRunner
+                let savedKeys = null;
+                if (localPlayerFinishedRound && typeof player !== "undefined" && typeof keys !== "undefined") {
+                    freezeLocalPlayerInGoal();
+                    savedKeys = {
+                        left: keys.left,
+                        right: keys.right,
+                        up: keys.up,
+                        spaceJump: keys.spaceJump
+                    };
+                    keys.left = false;
+                    keys.right = false;
+                    keys.up = false;
+                    keys.spaceJump = false;
+                }
+
                 const prevClaimedThisRound = typeof claimedThisRound !== "undefined" ? claimedThisRound : false;
-                if (typeof claimedThisRound !== "undefined" && firstClaimedThisRound) {
+                if (typeof claimedThisRound !== "undefined" && (firstClaimedThisRound || localPlayerFinishedRound)) {
                     claimedThisRound = true;
                 }
 
@@ -7695,19 +7747,29 @@ requestAnimationFrame(frame);
                 try {
                     origUpdate(dt);
                 } finally {
+                    if (savedKeys && typeof keys !== "undefined") {
+                        keys.left = savedKeys.left;
+                        keys.right = savedKeys.right;
+                        keys.up = savedKeys.up;
+                        keys.spaceJump = savedKeys.spaceJump;
+                    }
                     if (restoredLimit && typeof currentMode !== "undefined" && currentMode) {
                         currentMode.roundLimit = origRoundLimit;
                     }
-                    if (typeof claimedThisRound !== "undefined" && firstClaimedThisRound) {
+                    if (typeof claimedThisRound !== "undefined" && (firstClaimedThisRound || localPlayerFinishedRound)) {
                         claimedThisRound = true;
                     } else if (typeof claimedThisRound !== "undefined" && !prevClaimedThisRound) {
                         claimedThisRound = false;
                     }
                 }
 
-                if (typeof player !== "undefined" && typeof goal !== "undefined" && typeof overlaps === "function") {
+                if (localPlayerFinishedRound) {
+                    freezeLocalPlayerInGoal();
+                } else if (typeof player !== "undefined" && typeof goal !== "undefined" && typeof overlaps === "function") {
                     const reachedGoal = (hadGemBefore || player.hasGem) && overlaps(player, goal);
                     if (reachedGoal && !alreadyArrivedBefore) {
+                        freezeLocalPlayerInGoal();
+
                         const myName = (typeof profile !== "undefined" && profile.username) || player.name || "Perrito";
                         const curSec = Number((typeof roundTime !== "undefined" ? roundTime : 0).toFixed(2));
                         const outcome = recordArrival(myId, myName, curSec);
@@ -7723,10 +7785,10 @@ requestAnimationFrame(frame);
                                     socket.send(JSON.stringify({ type: "claim_first" }));
                                 }
                                 if (typeof appendSystemMessage === "function") {
-                                    appendSystemMessage(`🥇 ¡${myName} ganó el FIRST en ${curSec.toFixed(2)}s! La partida continúa.`);
+                                    appendSystemMessage(`🥇 ¡${myName} ganó el FIRST en ${curSec.toFixed(2)}s! Quedas en la casita hasta que termine la ronda.`);
                                 }
                             } else if (typeof appendSystemMessage === "function") {
-                                appendSystemMessage(`🏠 ${myName} llegó en puesto #${outcome.position} (${curSec.toFixed(2)}s) — sin First.`);
+                                appendSystemMessage(`🏠 ${myName} llegó en puesto #${outcome.position} (${curSec.toFixed(2)}s) y queda en la casita.`);
                             }
                         }
                     }
@@ -7738,12 +7800,13 @@ requestAnimationFrame(frame);
             window.update._tfmRoundHooked = true;
         }
 
-        // 3. Registrar llegadas de jugadores remotos sin dar First a puestos posteriores
+        // 3. Registrar llegadas de jugadores remotos y anclar en casita a los que ya llegaron
         if (typeof window.upsertRemotePlayer === "function" && !window.upsertRemotePlayer._tfmRoundHooked) {
             const origUpsert = window.upsertRemotePlayer;
             window.upsertRemotePlayer = function tfmUpsertRemote(p) {
                 const res = origUpsert(p);
                 if (p && p.id && typeof goal !== "undefined") {
+                    const rid = String(p.id);
                     const px = Number(p.x);
                     const py = Number(p.y);
                     const inGoalBox =
@@ -7754,18 +7817,34 @@ requestAnimationFrame(frame);
                         py + 28 > goal.y - 8 &&
                         py < goal.y + goal.height + 8;
 
-                    if (inGoalBox && !arrivedIdsSet.has(String(p.id))) {
+                    if (inGoalBox && !arrivedIdsSet.has(rid)) {
                         const rName = p.name || "Perrito";
                         const curSec = Number((typeof roundTime !== "undefined" ? roundTime : 0).toFixed(2));
-                        const outcome = recordArrival(p.id, rName, curSec);
+                        const outcome = recordArrival(rid, rName, curSec);
                         if (outcome.added && typeof appendSystemMessage === "function") {
                             appendSystemMessage(
                                 outcome.isFirst
                                     ? `🥇 ¡${rName} ganó el FIRST en ${curSec.toFixed(2)}s!`
-                                    : `🏠 ${rName} llegó en puesto #${outcome.position} (${curSec.toFixed(2)}s) — sin First.`
+                                    : `🏠 ${rName} llegó en puesto #${outcome.position} (${curSec.toFixed(2)}s).`
                             );
                         }
                         checkRoundCompletionConditions();
+                    }
+
+                    if (arrivedIdsSet.has(rid) && typeof remotePlayers !== "undefined" && remotePlayers.has(p.id)) {
+                        const remObj = remotePlayers.get(p.id);
+                        const anchor = getGoalAnchorCoords();
+                        if (remObj) {
+                            remObj.x = anchor.x;
+                            remObj.y = anchor.y;
+                            remObj.targetX = anchor.x;
+                            remObj.targetY = anchor.y;
+                            remObj.vx = 0;
+                            remObj.vy = 0;
+                            remObj.onGround = true;
+                            remObj.runSpeedFactor = 0;
+                            remObj.runCycle = 0;
+                        }
                     }
                 }
                 return res;
@@ -7788,7 +7867,6 @@ requestAnimationFrame(frame);
                         const wName = parsed.winnerName || "Perrito";
                         const wTime = typeof parsed.winTime === "number" ? parsed.winTime : (typeof roundTime !== "undefined" ? roundTime : 0);
 
-                        // Si ya hubo un First reclamado por otro jugador en esta ronda, ignorar este round_won extra
                         if (firstClaimedThisRound && firstWinnerIdThisRound !== wId) {
                             return;
                         }
