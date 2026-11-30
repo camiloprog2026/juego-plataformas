@@ -529,7 +529,7 @@ function getRemotePlayerAlpha(remote) {
 
         if (!ctx || !canvas) {
             return originalDraw();
-        }
+        }   
 
         const activeSolids = editorActive && editorDraft ? editorDraft.solids : solids;
         const activeHazards = editorActive && editorDraft ? editorDraft.hazards : hazards;
