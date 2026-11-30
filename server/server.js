@@ -1579,51 +1579,49 @@ async function startServer() {
     clansDb = Array.isArray(initial.clansDb) ? initial.clansDb : [];
     clanChatDb = Array.isArray(initial.clanChatDb) ? initial.clanChatDb : [];
 
-    server.listen(PORT, "0.0.0.0", () => {
-        console.log(`Servidor corriendo en http://0.0.0.0:${PORT}`);
-    });
-
-    (async () => {
-        if (Object.keys(accountsDb).length === 0) {
-            const localAccounts = loadJsonFile(ACCOUNTS_FILE, {});
-            for (const [uname, accObj] of Object.entries(localAccounts)) {
-                accountsDb[uname] = accObj;
-                await db.saveAccount(uname, accObj);
-            }
+    if (Object.keys(accountsDb).length === 0) {
+        const localAccounts = loadJsonFile(ACCOUNTS_FILE, {});
+        for (const [uname, accObj] of Object.entries(localAccounts)) {
+            accountsDb[uname] = accObj;
+            await db.saveAccount(uname, accObj);
         }
+    }
 
-        if (Object.keys(nequiOrdersDb).length === 0) {
-            const localOrders = loadJsonFile(NEQUI_ORDERS_FILE, {});
-            for (const [orderKey, orderObj] of Object.entries(localOrders)) {
-                nequiOrdersDb[orderKey] = orderObj;
-                await db.saveNequiOrder(orderKey, orderObj);
-            }
+    if (Object.keys(nequiOrdersDb).length === 0) {
+        const localOrders = loadJsonFile(NEQUI_ORDERS_FILE, {});
+        for (const [orderKey, orderObj] of Object.entries(localOrders)) {
+            nequiOrdersDb[orderKey] = orderObj;
+            await db.saveNequiOrder(orderKey, orderObj);
         }
+    }
 
-        if (approvedMapsDb.length === 0) {
-            const localApproved = loadJsonFile(APPROVED_MAPS_FILE, []);
-            if (Array.isArray(localApproved) && localApproved.length > 0) {
-                approvedMapsDb = localApproved;
-                await db.syncApprovedMaps(approvedMapsDb);
-            }
+    if (approvedMapsDb.length === 0) {
+        const localApproved = loadJsonFile(APPROVED_MAPS_FILE, []);
+        if (Array.isArray(localApproved) && localApproved.length > 0) {
+            approvedMapsDb = localApproved;
+            await db.syncApprovedMaps(approvedMapsDb);
         }
+    }
 
-        if (pendingMapsDb.size === 0) {
-            const localPending = loadJsonFile(PENDING_MAPS_FILE, []);
-            if (Array.isArray(localPending)) {
-                for (const item of localPending) {
-                    if (item && item.id) {
-                        pendingMapsDb.set(String(item.id), item);
-                        await db.upsertPendingMap(item);
-                    }
+    if (pendingMapsDb.size === 0) {
+        const localPending = loadJsonFile(PENDING_MAPS_FILE, []);
+        if (Array.isArray(localPending)) {
+            for (const item of localPending) {
+                if (item && item.id) {
+                    pendingMapsDb.set(String(item.id), item);
+                    await db.upsertPendingMap(item);
                 }
             }
         }
+    }
 
-        if (clansDb.length > 0) {
-            await db.syncClans(clansDb);
-        }
-    })().catch((err) => {
-        console.error("Error en sincronización inicial en segundo plano:", err.message);
+    if (clansDb.length > 0) {
+        await db.syncClans(clansDb);
+    }
+
+    server.listen(PORT, () => {
+        console.log(`Servidor corriendo en http://localhost:${PORT}`);
     });
 }
+
+startServer();
