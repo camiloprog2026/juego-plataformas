@@ -6262,38 +6262,18 @@ function ensureCommandsTabUi() {
             color: #cbd5e1;
             line-height: 1.4;
           }
-          .cmd-quick-toggle {
-            padding: 6px 10px;
-            font-size: 12px;
-            font-weight: 600;
-            border-radius: 7px;
-            border: 1px solid #334155;
-            background: #1e293b;
-            color: #e2e8f0;
-            cursor: pointer;
-            white-space: nowrap;
-          }
-          .cmd-quick-toggle:hover {
-            background: #283548;
-            border-color: #38bdf8;
-          }
-          #arrivalsHudWidget.hidden-by-login-modal {
-            display: none !important;
-          }
         `;
         document.head.appendChild(style);
     }
 
-    if (chatForm && !document.getElementById("openCommandsTabBtn")) {
+    if (chatForm) {
         const sendBtn = chatForm.querySelector('button[type="submit"]');
         const tabBtn = document.createElement("button");
         tabBtn.type = "button";
         tabBtn.id = "openCommandsTabBtn";
-        tabBtn.className = "cmd-quick-toggle";
         tabBtn.textContent = "Comandos";
-        tabBtn.title = "Ver la lista de comandos disponibles";
 
-        if (sendBtn && sendBtn.parentNode === chatForm) {
+        if (sendBtn && sendBtn.parentNode) {
             sendBtn.insertAdjacentElement("afterend", tabBtn);
         } else {
             chatForm.appendChild(tabBtn);
@@ -6317,13 +6297,13 @@ function ensureCommandsTabUi() {
         header.className = "cmd-tab-header";
 
         const title = document.createElement("strong");
-        title.textContent = "⌨️ Comandos del Chat (7 comandos)";
+        title.textContent = "Comandos disponibles (7)";
         title.style.fontSize = "15px";
 
         const closeBtn = document.createElement("button");
         closeBtn.type = "button";
-        closeBtn.className = "studio-btn";
         closeBtn.textContent = "Cerrar";
+        closeBtn.className = "studio-btn";
         closeBtn.addEventListener("click", () => {
             modal.classList.remove("open");
         });
@@ -6343,35 +6323,25 @@ function ensureCommandsTabUi() {
             syntax.className = "cmd-syntax";
             syntax.textContent = item.usage;
 
-            const tryBtn = document.createElement("button");
-            tryBtn.type = "button";
-            tryBtn.className = "cmd-run-btn";
-            tryBtn.textContent = "Probar";
-            tryBtn.addEventListener("click", () => {
-                if (item.cmd === "/sala") {
+            const runBtn = document.createElement("button");
+            runBtn.type = "button";
+            runBtn.className = "cmd-run-btn";
+            runBtn.textContent = "Probar";
+            runBtn.addEventListener("click", () => {
+                if (item.cmd === "/ver" || item.cmd === "/sala") {
                     if (chatInput) {
-                        chatInput.value = "/sala ";
-                        chatInput.focus();
-                    }
-                    modal.classList.remove("open");
-                    return;
-                }
-                if (item.cmd === "/ver") {
-                    if (chatInput) {
-                        chatInput.value = "/ver ";
+                        chatInput.value = `${item.cmd} `;
                         chatInput.focus();
                     }
                     modal.classList.remove("open");
                     return;
                 }
                 executeSlashCommand(item.cmd);
-                if (item.cmd !== "/ayuda") {
-                    modal.classList.remove("open");
-                }
+                modal.classList.remove("open");
             });
 
             top.appendChild(syntax);
-            top.appendChild(tryBtn);
+            top.appendChild(runBtn);
 
             const desc = document.createElement("div");
             desc.className = "cmd-desc";
@@ -6386,391 +6356,1542 @@ function ensureCommandsTabUi() {
         modal.addEventListener("click", (e) => {
             if (e.target === modal) modal.classList.remove("open");
         });
-
         document.body.appendChild(modal);
+    }
+
+    if (chatForm && chatInput && !chatForm.dataset.slashCommandBound) {
+        chatForm.dataset.slashCommandBound = "true";
+        chatForm.addEventListener(
+            "submit",
+            (e) => {
+                const raw = chatInput.value.trim();
+                if (raw.startsWith("/")) {
+                    e.preventDefault();
+                    e.stopImmediatePropagation();
+                    executeSlashCommand(raw);
+                    chatInput.value = "";
+                    chatInput.blur();
+                }
+            },
+            true
+        );
     }
 }
 
-if (chatForm && chatInput) {
-    chatForm.addEventListener(
-        "submit",
-        (e) => {
-            const raw = chatInput.value.trim();
-            if (raw.startsWith("/")) {
-                e.preventDefault();
-                e.stopImmediatePropagation();
-                executeSlashCommand(raw);
-                chatInput.value = "";
-                chatInput.blur();
-            }
-        },
-        true
-    );
+function shouldRenderRemotePlayer(remote) {
+    if (!remote) return false;
+    if (commandState.hideOthers) return false;
+    return true;
 }
 
-// --- Temática de Perritos en el Fondo del Escenario ---
-function drawDogThemedBackground(targetCtx, targetCanvas, elapsedSec, mapIdx) {
-    if (!targetCtx || !targetCanvas) return;
-    const w = targetCanvas.width;
-    const h = targetCanvas.height;
-    const themeIdx = Math.abs(Number(mapIdx) || 0) % 4;
+function getRemotePlayerAlpha(remote) {
+    if (!commandState.watchTarget) return 1;
+    const rName = String(remote.name || "").toLowerCase();
+    return rName.includes(commandState.watchTarget) ? 1 : 0.24;
+}
 
-    const palettes = [
-        { skyTop: "#132238", skyMid: "#1e3a5f", skyBot: "#2c4c6e", hillFar: "#1a334d", hillNear: "#16293d", sunColor: "rgba(253, 224, 71, 0.14)" },
-        { skyTop: "#1a1836", skyMid: "#2d2654", skyBot: "#3f356b", hillFar: "#231e47", hillNear: "#1b1738", sunColor: "rgba(125, 211, 252, 0.14)" },
-        { skyTop: "#102a36", skyMid: "#194352", skyBot: "#235969", hillFar: "#143742", hillNear: "#102b33", sunColor: "rgba(110, 231, 183, 0.14)" },
-        { skyTop: "#291726", skyMid: "#452238", skyBot: "#5c2c42", hillFar: "#361a2c", hillNear: "#281320", sunColor: "rgba(251, 146, 60, 0.15)" }
+(function patchDrawForCommands() {
+    if (typeof draw !== "function" || draw._commandsPatched) return;
+    const originalDraw = draw;
+
+    // --- Fondo animado y vivo con temática de perros para las partidas ---
+    const DOG_BG_THEMES = [
+        {
+            skyTop: "#1d4ed8",
+            skyMid: "#38bdf8",
+            skyBottom: "#bae6fd",
+            hillFar: "#3b82f6",
+            hillNear: "#15803d",
+            grass: "#22c55e",
+            sunColor: "#fde047",
+            pawColor: "rgba(255, 255, 255, 0.24)"
+        },
+        {
+            skyTop: "#0f766e",
+            skyMid: "#2dd4bf",
+            skyBottom: "#ccfbf1",
+            hillFar: "#0d9488",
+            hillNear: "#166534",
+            grass: "#4ade80",
+            sunColor: "#fef08a",
+            pawColor: "rgba(255, 255, 255, 0.24)"
+        },
+        {
+            skyTop: "#5b21b6",
+            skyMid: "#ec4899",
+            skyBottom: "#fde68a",
+            hillFar: "#7c3aed",
+            hillNear: "#14532d",
+            grass: "#22c55e",
+            sunColor: "#fb923c",
+            pawColor: "rgba(255, 255, 255, 0.22)"
+        },
+        {
+            skyTop: "#1e1b4b",
+            skyMid: "#312e81",
+            skyBottom: "#6366f1",
+            hillFar: "#3730a3",
+            hillNear: "#1e293b",
+            grass: "#334155",
+            sunColor: "#f8fafc",
+            pawColor: "rgba(186, 230, 253, 0.20)"
+        }
     ];
-    const pal = palettes[themeIdx];
 
-    const skyGrad = targetCtx.createLinearGradient(0, 0, 0, h);
-    skyGrad.addColorStop(0, pal.skyTop);
-    skyGrad.addColorStop(0.58, pal.skyMid);
-    skyGrad.addColorStop(1, pal.skyBot);
-    targetCtx.fillStyle = skyGrad;
-    targetCtx.fillRect(0, 0, w, h);
-
-    targetCtx.fillStyle = pal.sunColor;
-    targetCtx.beginPath();
-    targetCtx.arc(w * 0.82, h * 0.22, 46, 0, Math.PI * 2);
-    targetCtx.fill();
-
-    targetCtx.save();
-    targetCtx.strokeStyle = "rgba(248, 250, 252, 0.055)";
-    targetCtx.lineWidth = 2;
-    const pawPositions = [
-        { x: 95, y: 92, rot: -0.25, scale: 1 },
-        { x: 245, y: 145, rot: 0.2, scale: 0.85 },
-        { x: 420, y: 84, rot: -0.15, scale: 0.95 },
-        { x: 585, y: 128, rot: 0.3, scale: 0.85 },
-        { x: 165, y: 215, rot: 0.12, scale: 0.8 }
-    ];
-    for (const p of pawPositions) {
-        const driftY = Math.sin(elapsedSec * 0.8 + p.x * 0.02) * 3;
+    function drawPawPrintBg(targetCtx, cx, cy, size, angle, color) {
         targetCtx.save();
-        targetCtx.translate(p.x, p.y + driftY);
-        targetCtx.rotate(p.rot);
-        targetCtx.scale(p.scale, p.scale);
+        targetCtx.translate(cx, cy);
+        targetCtx.rotate(angle);
+        targetCtx.fillStyle = color;
 
+        // Almohadilla principal
         targetCtx.beginPath();
-        targetCtx.ellipse(0, 4, 8, 6, 0, 0, Math.PI * 2);
-        targetCtx.stroke();
+        targetCtx.ellipse(0, size * 0.22, size * 0.42, size * 0.32, 0, 0, Math.PI * 2);
+        targetCtx.fill();
 
+        // 4 deditos
         const toes = [
-            { dx: -8, dy: -5 },
-            { dx: -3, dy: -8 },
-            { dx: 3, dy: -8 },
-            { dx: 8, dy: -5 }
+            { dx: -size * 0.36, dy: -size * 0.22, r: size * 0.16 },
+            { dx: -size * 0.12, dy: -size * 0.36, r: size * 0.17 },
+            { dx: size * 0.13, dy: -size * 0.36, r: size * 0.17 },
+            { dx: size * 0.36, dy: -size * 0.22, r: size * 0.16 }
         ];
         for (const t of toes) {
             targetCtx.beginPath();
-            targetCtx.arc(t.dx, t.dy, 3, 0, Math.PI * 2);
-            targetCtx.stroke();
+            targetCtx.arc(t.dx, t.dy, t.r, 0, Math.PI * 2);
+            targetCtx.fill();
         }
+
         targetCtx.restore();
     }
-    targetCtx.restore();
 
-    targetCtx.fillStyle = pal.hillFar;
-    targetCtx.beginPath();
-    targetCtx.moveTo(0, h);
-    targetCtx.quadraticCurveTo(w * 0.22, h * 0.62, w * 0.48, h * 0.76);
-    targetCtx.quadraticCurveTo(w * 0.76, h * 0.9, w, h * 0.68);
-    targetCtx.lineTo(w, h);
-    targetCtx.closePath();
-    targetCtx.fill();
-
-    targetCtx.fillStyle = pal.hillNear;
-    targetCtx.beginPath();
-    targetCtx.moveTo(0, h);
-    targetCtx.quadraticCurveTo(w * 0.3, h * 0.82, w * 0.62, h * 0.74);
-    targetCtx.quadraticCurveTo(w * 0.84, h * 0.68, w, h * 0.84);
-    targetCtx.lineTo(w, h);
-    targetCtx.closePath();
-    targetCtx.fill();
-
-    targetCtx.save();
-    targetCtx.fillStyle = "rgba(248, 250, 252, 0.05)";
-    const bones = [
-        { x: 130, y: 315, rot: -0.2 },
-        { x: 470, y: 325, rot: 0.18 },
-        { x: 660, y: 295, rot: -0.12 }
-    ];
-    for (const b of bones) {
+    function drawCloudCluster(targetCtx, x, y, scale, alpha = 0.78) {
         targetCtx.save();
-        targetCtx.translate(b.x, b.y);
-        targetCtx.rotate(b.rot);
-        targetCtx.fillRect(-12, -3, 24, 6);
+        targetCtx.translate(x, y);
+        targetCtx.scale(scale, scale);
+        targetCtx.globalAlpha = alpha;
+        targetCtx.fillStyle = "#ffffff";
+
         targetCtx.beginPath();
-        targetCtx.arc(-12, -3, 4.2, 0, Math.PI * 2);
-        targetCtx.arc(-12, 3, 4.2, 0, Math.PI * 2);
-        targetCtx.arc(12, -3, 4.2, 0, Math.PI * 2);
-        targetCtx.arc(12, 3, 4.2, 0, Math.PI * 2);
+        targetCtx.arc(0, 0, 18, 0, Math.PI * 2);
+        targetCtx.arc(16, -5, 22, 0, Math.PI * 2);
+        targetCtx.arc(36, 0, 17, 0, Math.PI * 2);
+        targetCtx.arc(18, 6, 18, 0, Math.PI * 2);
         targetCtx.fill();
+
         targetCtx.restore();
     }
-    targetCtx.restore();
-}
 
-// --- Widget Flotante de Llegadas a la Casita + Ocultar Solo Durante Login Modal ---
-const arrivalsLog = [];
-const MAX_ARRIVALS = 6;
+    function drawDogThemedBackground(targetCtx, targetCanvas, elapsedSec, mapIdx = 0) {
+        if (!targetCtx || !targetCanvas) return;
+        const w = targetCanvas.width;
+        const h = targetCanvas.height;
+        const theme = DOG_BG_THEMES[Math.abs(Number(mapIdx) || 0) % DOG_BG_THEMES.length];
 
-function syncArrivalsWidgetWithAuthModal() {
-    const widget = document.getElementById("arrivalsHudWidget");
-    if (!widget) return;
+        targetCtx.save();
 
-    const authModalEl = document.getElementById("authModal");
-    const isAuthModalOpen = Boolean(authModalEl && authModalEl.classList.contains("open"));
+        // 1. Cielo degradado
+        const skyGrad = targetCtx.createLinearGradient(0, 0, 0, h);
+        skyGrad.addColorStop(0, theme.skyTop);
+        skyGrad.addColorStop(0.58, theme.skyMid);
+        skyGrad.addColorStop(1, theme.skyBottom);
+        targetCtx.fillStyle = skyGrad;
+        targetCtx.fillRect(0, 0, w, h);
 
-    widget.classList.toggle("hidden-by-login-modal", isAuthModalOpen);
-}
+        // 2. Sol / astro con suave pulso
+        const sunX = w * 0.84;
+        const sunY = 82 + Math.sin(elapsedSec * 1.1) * 4;
+        targetCtx.fillStyle = "rgba(255, 255, 255, 0.14)";
+        targetCtx.beginPath();
+        targetCtx.arc(sunX, sunY, 44, 0, Math.PI * 2);
+        targetCtx.fill();
 
-function ensureArrivalsHudWidget() {
-    if (!document.getElementById("arrivalsHudStyle")) {
+        targetCtx.fillStyle = theme.sunColor;
+        targetCtx.beginPath();
+        targetCtx.arc(sunX, sunY, 28, 0, Math.PI * 2);
+        targetCtx.fill();
+
+        // 3. Nubes desplazándose suavemente
+        const clouds = [
+            { baseX: 90, y: 74, speed: 12, scale: 0.9 },
+            { baseX: 340, y: 102, speed: 8, scale: 0.72 },
+            { baseX: 590, y: 66, speed: 15, scale: 1.05 }
+        ];
+        for (const c of clouds) {
+            const cx = ((c.baseX + elapsedSec * c.speed) % (w + 140)) - 70;
+            drawCloudCluster(targetCtx, cx, c.y, c.scale, 0.72);
+        }
+
+        // 4. Huellitas de perro flotando en el cielo
+        const paws = [
+            { x: 155, y: 145, size: 15, rot: -0.25, phase: 0.2 },
+            { x: 285, y: 88, size: 12, rot: 0.3, phase: 1.4 },
+            { x: 465, y: 125, size: 16, rot: -0.15, phase: 2.3 },
+            { x: 650, y: 150, size: 13, rot: 0.22, phase: 3.5 }
+        ];
+        for (const p of paws) {
+            const py = p.y + Math.sin(elapsedSec * 1.8 + p.phase) * 6;
+            drawPawPrintBg(targetCtx, p.x, py, p.size, p.rot + Math.sin(elapsedSec + p.phase) * 0.08, theme.pawColor);
+        }
+
+        // 5. Colinas lejanas y cercanas sobre el suelo (y = 380)
+        const horizonY = 380;
+
+        targetCtx.fillStyle = theme.hillFar;
+        targetCtx.beginPath();
+        targetCtx.moveTo(0, horizonY);
+        targetCtx.quadraticCurveTo(150, 295, 310, 345);
+        targetCtx.quadraticCurveTo(510, 275, 800, 340);
+        targetCtx.lineTo(800, horizonY);
+        targetCtx.closePath();
+        targetCtx.fill();
+
+        targetCtx.fillStyle = theme.hillNear;
+        targetCtx.beginPath();
+        targetCtx.moveTo(0, horizonY);
+        targetCtx.quadraticCurveTo(190, 330, 410, 362);
+        targetCtx.quadraticCurveTo(620, 320, 800, 358);
+        targetCtx.lineTo(800, horizonY);
+        targetCtx.closePath();
+        targetCtx.fill();
+
+        // Franja de pasto viva justo sobre el piso principal
+        targetCtx.fillStyle = theme.grass;
+        targetCtx.fillRect(0, horizonY - 5, w, 5);
+
+        // 6. Banda superior sutil para mantener el HUD muy legible
+        const hudGrad = targetCtx.createLinearGradient(0, 0, 0, 36);
+        hudGrad.addColorStop(0, "rgba(15, 23, 42, 0.72)");
+        hudGrad.addColorStop(1, "rgba(15, 23, 42, 0.0)");
+        targetCtx.fillStyle = hudGrad;
+        targetCtx.fillRect(0, 0, w, 36);
+
+        targetCtx.restore();
+    }
+
+    draw = function patchedDraw() {
+        fpsFrameCount += 1;
+
+        if (!ctx || !canvas) {
+            return originalDraw();
+        }
+
+        const activeSolids = editorActive && editorDraft ? editorDraft.solids : solids;
+        const activeHazards = editorActive && editorDraft ? editorDraft.hazards : hazards;
+        const activeSprings = editorActive && editorDraft ? editorDraft.springs : springs;
+        const activeGoal = editorActive && editorDraft ? editorDraft.goal : goal;
+        const activeGem = editorActive && editorDraft ? editorDraft.gem : gem;
+
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        drawDogThemedBackground(
+            ctx,
+            canvas,
+            performance.now() / 1000,
+            typeof currentMapIndex !== "undefined" ? currentMapIndex : 0
+        );
+
+        for (const block of activeSolids) {
+            drawMaterialBlock(block);
+        }
+
+        for (const plat of movingPlatforms) {
+            drawMaterialBlock(plat);
+        }
+
+        for (const plank of guidePlanks) {
+            ctx.globalAlpha = Math.max(0.25, plank.life / plank.maxLife);
+            ctx.fillStyle = "#0284c7";
+            ctx.fillRect(plank.x, plank.y, plank.width, plank.height);
+            ctx.fillStyle = "#7dd3fc";
+            ctx.fillRect(plank.x + 3, plank.y + 3, plank.width - 6, 4);
+        }
+        ctx.globalAlpha = 1;
+
+        for (const sp of activeSprings) {
+            drawSpringPad(sp);
+        }
+
+        for (const h of activeHazards) {
+            drawHazardZone(h);
+        }
+
+        drawDogHouseGoal(activeGoal, Boolean(player.hasGem));
+
+        if (!player.hasGem) {
+            drawBreadShape(activeGem.x, activeGem.y, activeGem.width, activeGem.height);
+        }
+
+        for (const p of particles) {
+            ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+            ctx.fillStyle = p.color;
+            ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
+        }
+        ctx.globalAlpha = 1;
+
+        for (const remote of remotePlayers.values()) {
+            if (!shouldRenderRemotePlayer(remote)) continue;
+            const alpha = getRemotePlayerAlpha(remote);
+            ctx.save();
+            ctx.globalAlpha = alpha;
+            drawDogRunner(remote);
+            ctx.restore();
+        }
+
+        drawDogRunner(player);
+        drawEditorPreviewOverlay();
+
+        const timeText =
+            currentMode.roundLimit !== null
+                ? `Restante: ${Math.max(0, currentMode.roundLimit - roundTime).toFixed(2)}s`
+                : `Tiempo: ${roundTime.toFixed(2)}s`;
+
+        ctx.fillStyle = "#a8dadc";
+        ctx.font = "13px sans-serif";
+        ctx.fillText(
+            `${netStatus} [${currentRoom} • ${currentMode.label}]  |  ${timeText}  |  Caídas: ${roundDeaths}  —  ${statusMessage}  (R: reiniciar)`,
+            14,
+            24
+        );
+
+        if (commandState.showFps) {
+            const fpsLabel = `FPS: ${currentFpsValue}`;
+            ctx.save();
+            ctx.font = "bold 12px monospace";
+            const boxW = ctx.measureText(fpsLabel).width + 16;
+            const boxX = canvas.width - boxW - 12;
+            const boxY = 10;
+
+            ctx.fillStyle = "rgba(15, 23, 42, 0.85)";
+            ctx.fillRect(boxX, boxY, boxW, 22);
+            ctx.strokeStyle = "#38bdf8";
+            ctx.lineWidth = 1;
+            ctx.strokeRect(boxX, boxY, boxW, 22);
+
+            ctx.fillStyle = "#38bdf8";
+            ctx.fillText(fpsLabel, boxX + 8, boxY + 15);
+            ctx.restore();
+        }
+    };
+
+    draw._commandsPatched = true;
+})();
+
+setInterval(() => {
+    currentFpsValue = Math.max(1, fpsFrameCount);
+    fpsFrameCount = 0;
+}, 1000);
+
+ensureCommandsTabUi();
+
+// --- Fondo animado de inicio de sesión con los perritos idénticos a los del juego ---
+(function setupLoginBackground() {
+    if (!authModal) return;
+
+    if (!document.getElementById("tfdLoginStyle")) {
         const style = document.createElement("style");
-        style.id = "arrivalsHudStyle";
+        style.id = "tfdLoginStyle";
         style.textContent = `
-          #arrivalsHudWidget {
+          #authModal.open {
+            background: rgba(8, 12, 20, 0.78) !important;
+          }
+          #tfdLoginCanvas {
             position: fixed;
-            left: 14px;
-            bottom: 14px;
-            width: 240px;
-            max-width: calc(100vw - 28px);
-            background: rgba(15, 23, 42, 0.9);
-            border: 1px solid rgba(148, 163, 184, 0.28);
-            border-radius: 10px;
-            padding: 8px 10px;
-            color: #f8fafc;
-            font-size: 11px;
-            z-index: 9500;
-            box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
-            backdrop-filter: blur(6px);
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 0;
             pointer-events: none;
+            display: none;
           }
-          #arrivalsHudWidget.hidden-by-login-modal {
-            display: none !important;
+          #authModal.open #tfdLoginCanvas {
+            display: block;
           }
-          body.is-game-fullscreen #arrivalsHudWidget {
-            display: none !important;
-          }
-          .arrivals-hud-title {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            font-weight: 700;
-            font-size: 11px;
-            color: #fde047;
-            margin-bottom: 5px;
-            padding-bottom: 4px;
-            border-bottom: 1px solid rgba(148, 163, 184, 0.16);
-          }
-          .arrivals-hud-list {
-            display: flex;
-            flex-direction: column;
-            gap: 3px;
-            max-height: 112px;
-            overflow: hidden;
-          }
-          .arrivals-hud-item {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 6px;
-            line-height: 1.25;
-            color: #e2e8f0;
-          }
-          .arrivals-hud-name {
-            overflow: hidden;
-            text-overflow: ellipsis;
-            white-space: nowrap;
-            font-weight: 600;
-          }
-          .arrivals-hud-time {
-            color: #4ade80;
-            font-family: monospace;
-            font-weight: 700;
-            flex-shrink: 0;
-          }
-          .arrivals-hud-empty {
-            color: #94a3b8;
-            font-style: italic;
+          #authModal .modal-card,
+          #authModal .auth-card,
+          #authModal > div {
+            position: relative;
+            z-index: 1;
           }
         `;
         document.head.appendChild(style);
     }
 
-    if (!document.getElementById("arrivalsHudWidget")) {
-        const box = document.createElement("div");
-        box.id = "arrivalsHudWidget";
-        box.innerHTML = `
-          <div class="arrivals-hud-title">
-            <span>🏠 Llegadas</span>
-            <span id="arrivalsHudRoom" style="color:#94a3b8;font-weight:600;"></span>
-          </div>
-          <div id="arrivalsHudList" class="arrivals-hud-list">
-            <div class="arrivals-hud-empty">Aún no entra nadie a la casita...</div>
-          </div>
-        `;
-        document.body.appendChild(box);
+    let bgCanvas = document.getElementById("tfdLoginCanvas");
+    if (!bgCanvas) {
+        bgCanvas = document.createElement("canvas");
+        bgCanvas.id = "tfdLoginCanvas";
+        authModal.prepend(bgCanvas);
     }
 
-    const authModalEl = document.getElementById("authModal");
-    if (authModalEl && !authModalEl.dataset.arrivalsObserverAttached) {
-        authModalEl.dataset.arrivalsObserverAttached = "1";
-        const observer = new MutationObserver(() => {
-            syncArrivalsWidgetWithAuthModal();
-        });
-        observer.observe(authModalEl, { attributes: true, attributeFilter: ["class"] });
+    const bgCtx = bgCanvas.getContext("2d");
+    if (!bgCtx) return;
+
+    let width = 0;
+    let height = 0;
+
+    function resize() {
+        width = bgCanvas.width = window.innerWidth;
+        height = bgCanvas.height = window.innerHeight;
     }
+    resize();
+    window.addEventListener("resize", resize);
 
-    renderArrivalsHudWidget();
-    syncArrivalsWidgetWithAuthModal();
-}
+    const floorH = 64;
+    const palette = ["#b46535", "#4cc9f0", "#facc15", "#06d6a0", "#f472b6", "#a78bfa", "#fb923c"];
+    const hats = ["none", "crown", "cap", "antenna", "visor", "halo"];
 
-function recordArrivalEntry(playerName, elapsedSec, isFirst = false) {
-    ensureArrivalsHudWidget();
-    const cleanName = String(playerName || "Perrito").trim() || "Perrito";
-    const secVal = typeof elapsedSec === "number" && Number.isFinite(elapsedSec)
-        ? `${elapsedSec.toFixed(2)}s`
-        : "--";
-
-    arrivalsLog.unshift({
-        name: cleanName,
-        timeText: secVal,
-        isFirst: Boolean(isFirst)
+    const dogs = Array.from({ length: 5 }, (_, i) => {
+        const dir = i % 2 === 0 ? 1 : -1;
+        return {
+            x: (width * (i + 1)) / 6,
+            y: 0,
+            vx: dir * (78 + i * 14),
+            vy: 0,
+            width: 28,
+            height: 28,
+            facing: dir,
+            color: palette[i % palette.length],
+            hat: hats[i % hats.length],
+            equippedAccessory: "none",
+            onGround: true,
+            isClimbing: false,
+            hasGem: false,
+            runCycle: i * 1.4,
+            runSpeedFactor: 1,
+            idleCycle: i * 0.9,
+            jumpTimer: 1.1 + i * 0.65
+        };
     });
-    if (arrivalsLog.length > MAX_ARRIVALS) {
-        arrivalsLog.pop();
-    }
-    renderArrivalsHudWidget();
-}
 
-function renderArrivalsHudWidget() {
-    const listEl = document.getElementById("arrivalsHudList");
-    const roomEl = document.getElementById("arrivalsHudRoom");
-    if (roomEl) {
-        roomEl.textContent = currentRoom || "";
-    }
-    if (!listEl) return;
+    const breads = Array.from({ length: 6 }, (_, i) => ({
+        x: ((i + 1) / 7) * 1200,
+        baseY: 140 + (i % 3) * 85,
+        phase: i * 1.1,
+        w: 28,
+        h: 20
+    }));
 
-    if (!arrivalsLog.length) {
-        listEl.innerHTML = '<div class="arrivals-hud-empty">Aún no entra nadie a la casita...</div>';
-        return;
-    }
+    function drawMiniDogHouse(x, groundY) {
+        const w = 44;
+        const h = 54;
+        const roofH = 22;
+        const bodyTop = groundY - h + roofH - 4;
+        const bodyH = h - roofH + 4;
 
-    listEl.innerHTML = "";
-    for (const entry of arrivalsLog) {
-        const row = document.createElement("div");
-        row.className = "arrivals-hud-item";
+        bgCtx.save();
+        bgCtx.fillStyle = "#15803d";
+        bgCtx.fillRect(x - 3, groundY - 4, w + 6, 5);
 
-        const nameSpan = document.createElement("span");
-        nameSpan.className = "arrivals-hud-name";
-        nameSpan.textContent = `${entry.isFirst ? "🥇 " : "🐾 "}${entry.name}`;
+        bgCtx.fillStyle = "#92400e";
+        bgCtx.fillRect(x + 3, bodyTop, w - 6, bodyH - 3);
 
-        const timeSpan = document.createElement("span");
-        timeSpan.className = "arrivals-hud-time";
-        timeSpan.textContent = entry.timeText;
+        bgCtx.fillStyle = "#1e1b18";
+        bgCtx.beginPath();
+        bgCtx.arc(x + w / 2, groundY - 17, 8, Math.PI, 0);
+        bgCtx.lineTo(x + w / 2 + 8, groundY - 3);
+        bgCtx.lineTo(x + w / 2 - 8, groundY - 3);
+        bgCtx.closePath();
+        bgCtx.fill();
 
-        row.appendChild(nameSpan);
-        row.appendChild(timeSpan);
-        listEl.appendChild(row);
-    }
-}
-
-// --- Integración de comandos en el renderizado y mensajes del servidor ---
-const _origDraw = draw;
-draw = function patchedDraw() {
-    _origDraw();
-    syncArrivalsWidgetWithAuthModal();
-
-    if (!ctx || !canvas) return;
-    if (commandState.showFps) {
-        ctx.save();
-        ctx.fillStyle = "rgba(15, 23, 42, 0.82)";
-        ctx.fillRect(canvas.width - 84, 8, 74, 22);
-        ctx.strokeStyle = "#38bdf8";
-        ctx.lineWidth = 1;
-        ctx.strokeRect(canvas.width - 84, 8, 74, 22);
-        ctx.fillStyle = "#38bdf8";
-        ctx.font = "bold 12px monospace";
-        ctx.textAlign = "center";
-        ctx.fillText(`${currentFpsValue} FPS`, canvas.width - 47, 23);
-        ctx.restore();
-    }
-};
-
-const _origDrawDogRunner = drawDogRunner;
-drawDogRunner = function patchedDrawDogRunner(runner) {
-    if (!ctx) return;
-    const isSelf = runner === player || (mySocketId && runner.id === mySocketId);
-
-    if (!isSelf && commandState.hideOthers) {
-        return;
+        bgCtx.fillStyle = "#b91c1c";
+        bgCtx.beginPath();
+        bgCtx.moveTo(x - 4, bodyTop + 2);
+        bgCtx.lineTo(x + w / 2, groundY - h);
+        bgCtx.lineTo(x + w + 4, bodyTop + 2);
+        bgCtx.closePath();
+        bgCtx.fill();
+        bgCtx.restore();
     }
 
-    let alpha = 1;
-    if (!isSelf && commandState.watchTarget) {
-        const targetLower = commandState.watchTarget;
-        const nameMatch = String(runner.name || "").toLowerCase().includes(targetLower);
-        const idMatch = String(runner.id || "").toLowerCase() === targetLower;
-        if (!nameMatch && !idMatch) {
-            alpha = 0.22;
+    let prev = performance.now();
+    function loop(now) {
+        const dt = Math.min(0.05, (now - prev) / 1000);
+        prev = now;
+
+        if (authModal.classList.contains("open")) {
+            const groundY = height - floorH;
+
+            const grad = bgCtx.createLinearGradient(0, 0, 0, groundY);
+            grad.addColorStop(0, "#0b132b");
+            grad.addColorStop(1, "#1c2541");
+            bgCtx.fillStyle = grad;
+            bgCtx.fillRect(0, 0, width, groundY);
+
+            bgCtx.fillStyle = "#14532d";
+            bgCtx.fillRect(0, groundY - 6, width, 6);
+            bgCtx.fillStyle = "#6b4423";
+            bgCtx.fillRect(0, groundY, width, floorH);
+
+            drawMiniDogHouse(Math.max(40, width - 110), groundY);
+
+            for (const b of breads) {
+                const bx = (b.x % Math.max(240, width - 80)) + 20;
+                const by = b.baseY + Math.sin(now * 0.0025 + b.phase) * 10;
+                drawBreadShapeOnContext(bgCtx, bx, by, b.w, b.h);
+            }
+
+            for (const d of dogs) {
+                d.idleCycle += dt * 4.5;
+                d.jumpTimer -= dt;
+
+                if (d.onGround && d.jumpTimer <= 0) {
+                    d.vy = -440;
+                    d.onGround = false;
+                    d.jumpTimer = 1.4 + Math.random() * 1.4;
+                }
+
+                d.x += d.vx * dt;
+                if (d.x < 18) {
+                    d.x = 18;
+                    d.vx = Math.abs(d.vx);
+                    d.facing = 1;
+                } else if (d.x > width - 48) {
+                    d.x = Math.max(24, width - 48);
+                    d.vx = -Math.abs(d.vx);
+                    d.facing = -1;
+                }
+
+                if (!d.onGround) {
+                    d.vy += 1250 * dt;
+                    d.y += d.vy * dt;
+                    if (d.y >= groundY - d.height) {
+                        d.y = groundY - d.height;
+                        d.vy = 0;
+                        d.onGround = true;
+                    }
+                } else {
+                    d.y = groundY - d.height;
+                }
+
+                d.runSpeedFactor = d.onGround ? 1.05 : 0.85;
+                d.runCycle += dt * 16.5 * d.runSpeedFactor;
+
+                renderDogSpriteOnContext(bgCtx, d, {
+                    showLabels: false,
+                    showGuideOutline: false,
+                    isGuide: false
+                });
+            }
         }
+
+        requestAnimationFrame(loop);
     }
 
-    if (alpha < 1) {
-        ctx.save();
-        ctx.globalAlpha = alpha;
-        _origDrawDogRunner(runner);
-        ctx.restore();
-    } else {
-        _origDrawDogRunner(runner);
-    }
-};
+    requestAnimationFrame(loop);
+})();
 
-if (socket) {
-    const _prevOnMessage = socket.onmessage;
-    socket.onmessage = function patchedSocketOnMessage(event) {
-        let parsed = null;
-        try {
-            parsed = JSON.parse(event.data);
-        } catch (_) { }
-
-        if (_prevOnMessage) {
-            _prevOnMessage.call(this, event);
-        }
-
-        if (!parsed) return;
-
-        if (parsed.type === "round_won") {
-            recordArrivalEntry(parsed.winnerName || "Jugador", parsed.winTime, true);
-        } else if (parsed.type === "player_entered_goal" || parsed.type === "goal_reached") {
-            const who = parsed.playerName || parsed.name || "Jugador";
-            const t = typeof parsed.time === "number" ? parsed.time : roundTime;
-            recordArrivalEntry(who, t, false);
-        }
-    };
-}
-
-let fpsAccumTime = 0;
-function loop(now) {
-    const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+function frame(now) {
+    const dt = Math.min(0.05, (now - lastTime) / 1000);
     lastTime = now;
-
-    fpsFrameCount += 1;
-    fpsAccumTime += dt;
-    if (fpsAccumTime >= 0.4) {
-        currentFpsValue = Math.max(1, Math.round(fpsFrameCount / fpsAccumTime));
-        fpsFrameCount = 0;
-        fpsAccumTime = 0;
-    }
-
     update(dt);
     draw();
-    requestAnimationFrame(loop);
+    requestAnimationFrame(frame);
 }
 
-ensureCommandsTabUi();
-ensureArrivalsHudWidget();
-requestAnimationFrame(loop);
+requestAnimationFrame(frame);
+// --- Música dinámica por mapa (cambia según currentMapIndex) y SFX (Web Audio API) ---
+(function () {
+    const AUDIO_PREF_KEY = "plataformas_audio_prefs_v1";
+
+    const prefs = {
+        muted: false,
+        musicEnabled: true,
+        musicVol: 0.14,
+        sfxVol: 0.28
+    };
+
+    try {
+        const saved = JSON.parse(localStorage.getItem(AUDIO_PREF_KEY) || "null");
+        if (saved && typeof saved === "object") {
+            if (typeof saved.muted === "boolean") prefs.muted = saved.muted;
+            if (typeof saved.musicEnabled === "boolean") prefs.musicEnabled = saved.musicEnabled;
+            if (typeof saved.musicVol === "number") prefs.musicVol = Math.max(0, Math.min(1, saved.musicVol));
+            if (typeof saved.sfxVol === "number") prefs.sfxVol = Math.max(0, Math.min(1, saved.sfxVol));
+        }
+    } catch (_) { }
+
+    function savePrefs() {
+        try {
+            localStorage.setItem(AUDIO_PREF_KEY, JSON.stringify(prefs));
+        } catch (_) { }
+    }
+
+    // Pistas musicales distintas para rotar conforme cambian los mapas
+    const MAP_TRACKS = [
+        {
+            name: "Brisa de Hueso (Do Mayor)",
+            stepMs: 220,
+            melodyWave: "triangle",
+            bassWave: "sine",
+            melodyGain: 0.24,
+            bassGain: 0.26,
+            melody: [
+                523.25, 659.25, 783.99, 659.25,
+                587.33, 698.46, 880.00, 698.46,
+                493.88, 587.33, 783.99, 587.33,
+                523.25, 659.25, 783.99, 1046.50
+            ],
+            bass: [
+                130.81, 130.81, 130.81, 130.81,
+                146.83, 146.83, 146.83, 146.83,
+                123.47, 123.47, 123.47, 123.47,
+                130.81, 130.81, 196.00, 130.81
+            ]
+        },
+        {
+            name: "Choco-Trote (Sol Mayor)",
+            stepMs: 195,
+            melodyWave: "square",
+            bassWave: "triangle",
+            melodyGain: 0.13,
+            bassGain: 0.24,
+            melody: [
+                392.00, 493.88, 587.33, 783.99,
+                659.25, 587.33, 493.88, 587.33,
+                440.00, 523.25, 659.25, 523.25,
+                392.00, 440.00, 493.88, 587.33
+            ],
+            bass: [
+                196.00, 196.00, 146.83, 146.83,
+                164.81, 164.81, 146.83, 146.83,
+                110.00, 110.00, 130.81, 130.81,
+                196.00, 146.83, 196.00, 196.00
+            ]
+        },
+        {
+            name: "Cascada Ágil (La Menor)",
+            stepMs: 180,
+            melodyWave: "triangle",
+            bassWave: "sine",
+            melodyGain: 0.25,
+            bassGain: 0.28,
+            melody: [
+                440.00, 523.25, 659.25, 880.00,
+                783.99, 659.25, 587.33, 659.25,
+                523.25, 659.25, 783.99, 659.25,
+                587.33, 493.88, 440.00, 329.63
+            ],
+            bass: [
+                110.00, 110.00, 110.00, 110.00,
+                130.81, 130.81, 130.81, 130.81,
+                98.00, 98.00, 98.00, 98.00,
+                110.00, 110.00, 82.41, 110.00
+            ]
+        },
+        {
+            name: "Cruce de Lava (Re Menor / Tensión)",
+            stepMs: 170,
+            melodyWave: "sawtooth",
+            bassWave: "triangle",
+            melodyGain: 0.12,
+            bassGain: 0.25,
+            melody: [
+                293.66, 349.23, 440.00, 523.25,
+                440.00, 349.23, 329.63, 440.00,
+                293.66, 392.00, 466.16, 440.00,
+                349.23, 329.63, 293.66, 220.00
+            ],
+            bass: [
+                73.42, 73.42, 146.83, 73.42,
+                87.31, 87.31, 82.41, 82.41,
+                73.42, 73.42, 116.54, 110.00,
+                87.31, 82.41, 73.42, 73.42
+            ]
+        }
+    ];
+
+    let audioCtx = null;
+    let masterGain = null;
+    let musicGain = null;
+    let sfxGain = null;
+    let musicTimer = null;
+    let stepIndex = 0;
+    let activeTrackIdx = -1;
+    let lastObservedMapIdx = typeof currentMapIndex !== "undefined" ? currentMapIndex : 0;
+
+    function getTrackForMap(mapIdx) {
+        const safeIdx = Math.abs(Number(mapIdx) || 0) % MAP_TRACKS.length;
+        return { index: safeIdx, track: MAP_TRACKS[safeIdx] };
+    }
+
+    function ensureAudioContext() {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        if (!AudioContextClass) return null;
+
+        if (!audioCtx) {
+            audioCtx = new AudioContextClass();
+            masterGain = audioCtx.createGain();
+            musicGain = audioCtx.createGain();
+            sfxGain = audioCtx.createGain();
+
+            musicGain.connect(masterGain);
+            sfxGain.connect(masterGain);
+            masterGain.connect(audioCtx.destination);
+
+            applyGainValues();
+        }
+
+        if (audioCtx.state === "suspended") {
+            audioCtx.resume().catch(() => { });
+        }
+        return audioCtx;
+    }
+
+    function applyGainValues() {
+        if (!audioCtx || !masterGain || !musicGain || !sfxGain) return;
+        const now = audioCtx.currentTime;
+        const effectiveMusicVol = prefs.musicEnabled ? prefs.musicVol : 0;
+        masterGain.gain.setTargetAtTime(prefs.muted ? 0 : 1, now, 0.02);
+        musicGain.gain.setTargetAtTime(effectiveMusicVol, now, 0.03);
+        sfxGain.gain.setTargetAtTime(prefs.sfxVol, now, 0.02);
+    }
+
+    function playTone({ freq = 440, endFreq = null, type = "sine", duration = 0.12, gainPeak = 0.35, delay = 0, bus = "sfx" }) {
+        if (prefs.muted) return;
+        if (bus === "music" && !prefs.musicEnabled) return;
+        const ctx = ensureAudioContext();
+        if (!ctx) return;
+
+        const targetBus = bus === "music" ? musicGain : sfxGain;
+        if (!targetBus) return;
+
+        const startAt = ctx.currentTime + delay;
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, startAt);
+        if (endFreq && endFreq !== freq) {
+            osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), startAt + duration);
+        }
+
+        g.gain.setValueAtTime(0.0001, startAt);
+        g.gain.linearRampToValueAtTime(gainPeak, startAt + Math.min(0.015, duration * 0.25));
+        g.gain.exponentialRampToValueAtTime(0.0001, startAt + duration);
+
+        osc.connect(g);
+        g.connect(targetBus);
+
+        osc.start(startAt);
+        osc.stop(startAt + duration + 0.02);
+    }
+
+    function playNoiseBurst({ duration = 0.08, gainPeak = 0.18, highpassFreq = 900 }) {
+        if (prefs.muted) return;
+        const ctx = ensureAudioContext();
+        if (!ctx || !sfxGain) return;
+
+        const sampleCount = Math.max(1, Math.floor(ctx.sampleRate * duration));
+        const buffer = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
+        const data = buffer.getChannelData(0);
+        for (let i = 0; i < sampleCount; i++) {
+            data[i] = (Math.random() * 2 - 1) * (1 - i / sampleCount);
+        }
+
+        const src = ctx.createBufferSource();
+        src.buffer = buffer;
+
+        const filter = ctx.createBiquadFilter();
+        filter.type = "highpass";
+        filter.frequency.setValueAtTime(highpassFreq, ctx.currentTime);
+
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(gainPeak, ctx.currentTime);
+        g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + duration);
+
+        src.connect(filter);
+        filter.connect(g);
+        g.connect(sfxGain);
+
+        src.start();
+        src.stop(ctx.currentTime + duration + 0.01);
+    }
+
+    const SFX = {
+        jump(isWallJump = false) {
+            if (isWallJump) {
+                playTone({ freq: 340, endFreq: 660, type: "triangle", duration: 0.12, gainPeak: 0.32 });
+            } else {
+                playTone({ freq: 260, endFreq: 540, type: "square", duration: 0.11, gainPeak: 0.2 });
+            }
+        },
+        spring() {
+            playTone({ freq: 220, endFreq: 880, type: "sine", duration: 0.22, gainPeak: 0.38 });
+        },
+        bread() {
+            playTone({ freq: 587.33, type: "triangle", duration: 0.09, gainPeak: 0.35, delay: 0 });
+            playTone({ freq: 880.00, type: "triangle", duration: 0.14, gainPeak: 0.35, delay: 0.075 });
+        },
+        hurt() {
+            playTone({ freq: 210, endFreq: 75, type: "sawtooth", duration: 0.24, gainPeak: 0.32 });
+            playNoiseBurst({ duration: 0.12, gainPeak: 0.2, highpassFreq: 450 });
+        },
+        win() {
+            const notes = [523.25, 659.25, 783.99, 1046.5];
+            notes.forEach((n, idx) => {
+                playTone({
+                    freq: n,
+                    type: "triangle",
+                    duration: idx === notes.length - 1 ? 0.28 : 0.11,
+                    gainPeak: 0.35,
+                    delay: idx * 0.085
+                });
+            });
+        },
+        plank() {
+            playTone({ freq: 190, endFreq: 280, type: "triangle", duration: 0.08, gainPeak: 0.25 });
+            playNoiseBurst({ duration: 0.05, gainPeak: 0.12, highpassFreq: 700 });
+        },
+        chat() {
+            playTone({ freq: 720, endFreq: 840, type: "sine", duration: 0.055, gainPeak: 0.14 });
+        }
+    };
+
+    function syncMusicToCurrentMap(forceRestart = false) {
+        const curMapIdx = typeof currentMapIndex !== "undefined" ? currentMapIndex : 0;
+        const { index: nextTrackIdx, track } = getTrackForMap(curMapIdx);
+
+        if (nextTrackIdx !== activeTrackIdx || forceRestart) {
+            activeTrackIdx = nextTrackIdx;
+            stepIndex = 0;
+
+            if (musicTimer !== null) {
+                clearInterval(musicTimer);
+                musicTimer = null;
+            }
+            startMusicLoop(track);
+        }
+    }
+
+    function tickMusic() {
+        const curMapIdx = typeof currentMapIndex !== "undefined" ? currentMapIndex : 0;
+        if (curMapIdx !== lastObservedMapIdx) {
+            lastObservedMapIdx = curMapIdx;
+            syncMusicToCurrentMap(false);
+            return;
+        }
+
+        if (prefs.muted || !prefs.musicEnabled) return;
+        const ctx = ensureAudioContext();
+        if (!ctx || ctx.state !== "running") return;
+
+        const { track } = getTrackForMap(curMapIdx);
+        const idx = stepIndex % track.melody.length;
+        const melFreq = track.melody[idx];
+        const bassFreq = track.bass[idx % track.bass.length];
+        const stepSec = (track.stepMs / 1000) * 0.85;
+
+        playTone({
+            freq: melFreq,
+            type: track.melodyWave || "triangle",
+            duration: stepSec,
+            gainPeak: track.melodyGain || 0.22,
+            bus: "music"
+        });
+
+        if (idx % 2 === 0) {
+            playTone({
+                freq: bassFreq,
+                type: track.bassWave || "sine",
+                duration: stepSec * 1.6,
+                gainPeak: track.bassGain || 0.25,
+                bus: "music"
+            });
+        }
+
+        stepIndex += 1;
+    }
+
+    function startMusicLoop(trackOverride = null) {
+        if (musicTimer !== null) return;
+        const curMapIdx = typeof currentMapIndex !== "undefined" ? currentMapIndex : 0;
+        const track = trackOverride || getTrackForMap(curMapIdx).track;
+        musicTimer = setInterval(tickMusic, track.stepMs || 210);
+    }
+
+    function setMusicEnabled(enabled) {
+        prefs.musicEnabled = Boolean(enabled);
+        savePrefs();
+        ensureAudioContext();
+        applyGainValues();
+        if (prefs.musicEnabled && !prefs.muted) {
+            syncMusicToCurrentMap(true);
+        }
+        refreshAudioButtons();
+    }
+
+    function toggleMusic() {
+        setMusicEnabled(!prefs.musicEnabled);
+    }
+
+    function unlockOnGesture() {
+        ensureAudioContext();
+        syncMusicToCurrentMap(false);
+        startMusicLoop();
+    }
+    window.addEventListener("pointerdown", unlockOnGesture, { passive: true });
+    window.addEventListener("keydown", unlockOnGesture, { passive: true });
+
+    function bindGameHooks() {
+        if (typeof window.applyWorldData === "function" && !window.applyWorldData._audioHooked) {
+            const origApplyWorldData = window.applyWorldData;
+            window.applyWorldData = function patchedApplyWorldData(mapData, customMessage) {
+                const res = origApplyWorldData(mapData, customMessage);
+                lastObservedMapIdx = typeof currentMapIndex !== "undefined" ? currentMapIndex : 0;
+                syncMusicToCurrentMap(true);
+                return res;
+            };
+            window.applyWorldData._audioHooked = true;
+        }
+
+        if (typeof window.update === "function" && !window.update._audioHooked) {
+            const origUpdate = window.update;
+            window.update = function patchedUpdate(dt) {
+                const prevVy = typeof player !== "undefined" ? player.vy : 0;
+                const prevLock = typeof player !== "undefined" ? player.wallJumpLock : 0;
+                const prevGem = typeof player !== "undefined" ? Boolean(player.hasGem) : false;
+
+                origUpdate(dt);
+
+                if (typeof player !== "undefined") {
+                    if (prevVy >= -20 && player.vy < -250) {
+                        const isWall = player.wallJumpLock > 0 && prevLock === 0;
+                        SFX.jump(isWall);
+                    }
+                    if (!prevGem && player.hasGem) {
+                        SFX.bread();
+                    }
+                }
+            };
+            window.update._audioHooked = true;
+        }
+
+        if (typeof window.stepRunner === "function" && !window.stepRunner._audioHooked) {
+            const origStepRunner = window.stepRunner;
+            window.stepRunner = function patchedStepRunner(runner, controls, dt) {
+                const wasOnSpring =
+                    typeof springs !== "undefined" &&
+                    Array.isArray(springs) &&
+                    springs.some((sp) => typeof overlaps === "function" && overlaps(runner, sp));
+                const prevVy = runner ? runner.vy : 0;
+
+                origStepRunner(runner, controls, dt);
+
+                if (typeof player !== "undefined" && runner === player && wasOnSpring && prevVy >= 0 && runner.vy < -550) {
+                    SFX.spring();
+                }
+            };
+            window.stepRunner._audioHooked = true;
+        }
+
+        if (typeof window.respawnPlayer === "function" && !window.respawnPlayer._audioHooked) {
+            const origRespawn = window.respawnPlayer;
+            window.respawnPlayer = function patchedRespawn(reason) {
+                SFX.hurt();
+                return origRespawn(reason);
+            };
+            window.respawnPlayer._audioHooked = true;
+        }
+
+        if (typeof window.placeGuidePlank === "function" && !window.placeGuidePlank._audioHooked) {
+            const origPlace = window.placeGuidePlank;
+            window.placeGuidePlank = function patchedPlace(wx, wy) {
+                const beforeLen = typeof guidePlanks !== "undefined" ? guidePlanks.length : 0;
+                const res = origPlace(wx, wy);
+                const afterLen = typeof guidePlanks !== "undefined" ? guidePlanks.length : 0;
+                if (afterLen !== beforeLen) {
+                    SFX.plank();
+                }
+                return res;
+            };
+            window.placeGuidePlank._audioHooked = true;
+        }
+
+        if (typeof window.appendSystemMessage === "function" && !window.appendSystemMessage._audioHooked) {
+            const origSysMsg = window.appendSystemMessage;
+            window.appendSystemMessage = function patchedSysMsg(text) {
+                if (typeof text === "string" && (text.includes("ganó el First") || text.includes("Llegaste a la casita"))) {
+                    SFX.win();
+                }
+                return origSysMsg(text);
+            };
+            window.appendSystemMessage._audioHooked = true;
+        }
+
+        if (typeof window.appendChatMessage === "function" && !window.appendChatMessage._audioHooked) {
+            const origChatMsg = window.appendChatMessage;
+            window.appendChatMessage = function patchedChatMsg(sender, color, text) {
+                SFX.chat();
+                return origChatMsg(sender, color, text);
+            };
+            window.appendChatMessage._audioHooked = true;
+        }
+    }
+
+    function refreshAudioButtons() {
+        const musicBtn = document.getElementById("musicToggleBtn");
+        const muteBtn = document.getElementById("audioToggleBtn");
+
+        if (musicBtn) {
+            musicBtn.textContent = prefs.musicEnabled ? "🎵 Música: ON" : "🎵 Música: OFF";
+            musicBtn.style.borderColor = prefs.musicEnabled ? "#0284c7" : "#475569";
+            musicBtn.style.background = prefs.musicEnabled ? "#0c4a6e" : "#1e293b";
+        }
+
+        if (muteBtn) {
+            muteBtn.textContent = prefs.muted ? "🔇 Audio OFF" : "🔊 Música y SFX";
+        }
+    }
+
+    function ensureAudioControlButton() {
+        if (!document.getElementById("audioControlsDock")) {
+            const dock = document.createElement("div");
+            dock.id = "audioControlsDock";
+            dock.style.cssText = [
+                "position:fixed",
+                "bottom:14px",
+                "right:14px",
+                "z-index:9998",
+                "display:flex",
+                "gap:6px"
+            ].join(";");
+
+            const sharedStyle = [
+                "padding:7px 11px",
+                "border-radius:8px",
+                "border:1px solid #334155",
+                "background:#0f172a",
+                "color:#f8fafc",
+                "font-size:12px",
+                "font-weight:700",
+                "cursor:pointer",
+                "box-shadow:0 6px 18px rgba(0,0,0,0.4)"
+            ].join(";");
+
+            const musicBtn = document.createElement("button");
+            musicBtn.type = "button";
+            musicBtn.id = "musicToggleBtn";
+            musicBtn.style.cssText = sharedStyle;
+            musicBtn.addEventListener("click", toggleMusic);
+
+            const muteBtn = document.createElement("button");
+            muteBtn.type = "button";
+            muteBtn.id = "audioToggleBtn";
+            muteBtn.style.cssText = sharedStyle;
+            muteBtn.addEventListener("click", () => {
+                prefs.muted = !prefs.muted;
+                savePrefs();
+                ensureAudioContext();
+                applyGainValues();
+                if (!prefs.muted && prefs.musicEnabled) {
+                    syncMusicToCurrentMap(true);
+                }
+                refreshAudioButtons();
+            });
+
+            dock.appendChild(musicBtn);
+            dock.appendChild(muteBtn);
+            document.body.appendChild(dock);
+        }
+
+        refreshAudioButtons();
+    }
+
+    window.GameAudio = {
+        setMusicEnabled,
+        toggleMusic,
+        isMusicEnabled: () => prefs.musicEnabled,
+        getCurrentTrackName: () => getTrackForMap(typeof currentMapIndex !== "undefined" ? currentMapIndex : 0).track.name
+    };
+
+    if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", () => {
+            ensureAudioControlButton();
+            bindGameHooks();
+        });
+    } else {
+        ensureAudioControlButton();
+        bindGameHooks();
+    }
+
+    setTimeout(() => {
+        bindGameHooks();
+        syncMusicToCurrentMap(true);
+    }, 200);
+})();
+// --- Lista de llegada estilo TFM + First exclusivo del #1 + jugador quieto en casita + fin al llegar todos o máx 63s ---
+(function () {
+    const MAX_ROUND_DURATION_SEC = 63; // 1 minuto y 3 segundos máximo por partida
+    let arrivalsThisRound = [];
+    const arrivedIdsSet = new Set();
+    let roundFinishedByCondition = false;
+    let firstClaimedThisRound = false;
+    let firstWinnerIdThisRound = null;
+    let lastKnownRoundRef = typeof roundTime !== "undefined" ? roundTime : 0;
+
+    let localPlayerFinishedRound = false;
+    let lockedGoalSpot = null;
+
+    function getGoalAnchorCoords() {
+        if (typeof goal === "undefined" || !goal) {
+            return {
+                x: typeof player !== "undefined" ? player.x : 706,
+                y: typeof player !== "undefined" ? player.y : 326
+            };
+        }
+        const pw = typeof player !== "undefined" && player.width ? player.width : 28;
+        const ph = typeof player !== "undefined" && player.height ? player.height : 28;
+        const ax = Math.round(goal.x + (goal.width - pw) / 2);
+        const ay = Math.round(goal.y + goal.height - ph);
+        return { x: ax, y: ay };
+    }
+
+    function freezeLocalPlayerInGoal() {
+        if (typeof player === "undefined" || !player) return;
+        if (!lockedGoalSpot) {
+            lockedGoalSpot = getGoalAnchorCoords();
+        }
+        localPlayerFinishedRound = true;
+        player.x = lockedGoalSpot.x;
+        player.y = lockedGoalSpot.y;
+        player.vx = 0;
+        player.vy = 0;
+        player.onGround = true;
+        player.isClimbing = false;
+        player.wallJumpLock = 0;
+        player.wallJumpCooldown = 0;
+        player.runSpeedFactor = 0;
+        player.runCycle = 0;
+    }
+
+    function ensureArrivalBoardUi() {
+        if (!document.getElementById("tfmArrivalStyle")) {
+            const style = document.createElement("style");
+            style.id = "tfmArrivalStyle";
+            style.textContent = `
+              #tfmArrivalBoard {
+                position: fixed;
+                top: 52px;
+                right: 16px;
+                width: 248px;
+                max-height: 250px;
+                overflow-y: auto;
+                background: rgba(15, 23, 42, 0.88);
+                border: 1px solid #334155;
+                border-left: 4px solid #f59e0b;
+                border-radius: 10px;
+                padding: 10px 12px;
+                color: #f8fafc;
+                font-family: system-ui, -apple-system, sans-serif;
+                font-size: 12px;
+                z-index: 9995;
+                box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+                pointer-events: none;
+              }
+              #tfmArrivalBoard .tfm-board-head {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                gap: 6px;
+                margin-bottom: 8px;
+                padding-bottom: 6px;
+                border-bottom: 1px solid rgba(148, 163, 184, 0.22);
+                font-weight: 800;
+                font-size: 12px;
+              }
+              #tfmArrivalBoard .tfm-timer-pill {
+                background: rgba(56, 189, 248, 0.16);
+                color: #7dd3fc;
+                border: 1px solid rgba(56, 189, 248, 0.4);
+                border-radius: 999px;
+                padding: 1px 7px;
+                font-variant-numeric: tabular-nums;
+                font-size: 11px;
+              }
+              #tfmArrivalBoard .tfm-arrival-list {
+                display: flex;
+                flex-direction: column;
+                gap: 4px;
+              }
+              #tfmArrivalBoard .tfm-arrival-row {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                gap: 6px;
+                padding: 4px 7px;
+                border-radius: 6px;
+                background: rgba(30, 41, 59, 0.78);
+                border: 1px solid rgba(71, 85, 105, 0.45);
+                font-variant-numeric: tabular-nums;
+              }
+              #tfmArrivalBoard .tfm-arrival-row.is-first {
+                background: rgba(245, 158, 11, 0.2);
+                border-color: rgba(251, 191, 36, 0.7);
+              }
+              #tfmArrivalBoard .tfm-empty {
+                color: #94a3b8;
+                font-size: 11px;
+                padding: 4px 0;
+              }
+              body.is-game-fullscreen #tfmArrivalBoard {
+                top: 14px;
+                right: 14px;
+              }
+            `;
+            document.head.appendChild(style);
+        }
+
+        if (!document.getElementById("tfmArrivalBoard")) {
+            const board = document.createElement("div");
+            board.id = "tfmArrivalBoard";
+            board.innerHTML = `
+              <div class="tfm-board-head">
+                <span>🏠 Llegadas</span>
+                <span id="tfmRoundClockBadge" class="tfm-timer-pill">0.0s / 63s</span>
+              </div>
+              <div id="tfmArrivalList" class="tfm-arrival-list">
+                <div class="tfm-empty">Aún no entra nadie a la casita...</div>
+              </div>
+            `;
+            document.body.appendChild(board);
+        }
+    }
+
+    function formatElapsedBadge(sec) {
+        const safe = Math.max(0, Number(sec) || 0);
+        const mins = Math.floor(safe / 60);
+        const rem = (safe % 60).toFixed(1).padStart(4, "0");
+        return mins > 0 ? `${mins}m ${rem}s` : `${rem}s`;
+    }
+
+    function getActiveRoomParticipantIds() {
+        const ids = new Set();
+        const myId = typeof mySocketId !== "undefined" && mySocketId ? String(mySocketId) : "local_player";
+        ids.add(myId);
+
+        if (typeof remotePlayers !== "undefined" && remotePlayers && typeof remotePlayers.forEach === "function") {
+            remotePlayers.forEach((remote, key) => {
+                const rid = remote && remote.id ? String(remote.id) : String(key);
+                if (rid) ids.add(rid);
+            });
+        }
+        return ids;
+    }
+
+    function renderArrivalBoard() {
+        ensureArrivalBoardUi();
+        const listEl = document.getElementById("tfmArrivalList");
+        const clockEl = document.getElementById("tfmRoundClockBadge");
+        const curTime = typeof roundTime !== "undefined" ? roundTime : 0;
+        const participants = getActiveRoomParticipantIds();
+
+        if (clockEl) {
+            clockEl.textContent = `${formatElapsedBadge(curTime)} / 1m 03s (${arrivedIdsSet.size}/${participants.size})`;
+        }
+
+        if (!listEl) return;
+        listEl.innerHTML = "";
+
+        if (!arrivalsThisRound.length) {
+            listEl.innerHTML = '<div class="tfm-empty">Aún no entra nadie a la casita...</div>';
+            return;
+        }
+
+        arrivalsThisRound.forEach((entry, idx) => {
+            const row = document.createElement("div");
+            row.className = `tfm-arrival-row${entry.isFirst ? " is-first" : ""}`;
+
+            const pos = idx + 1;
+            const medal = entry.isFirst ? "🥇 FIRST" : pos === 2 ? "🥈 #2" : pos === 3 ? "🥉 #3" : `#${pos}`;
+
+            const leftSpan = document.createElement("span");
+            leftSpan.style.cssText = "overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:148px;";
+            leftSpan.textContent = `${medal} ${entry.name}`;
+
+            const rightSpan = document.createElement("span");
+            rightSpan.style.cssText = "color:#cbd5e1;font-weight:700;";
+            rightSpan.textContent = `+${Number(entry.elapsed || 0).toFixed(2)}s`;
+
+            row.appendChild(leftSpan);
+            row.appendChild(rightSpan);
+            listEl.appendChild(row);
+        });
+    }
+
+    function resetRoundArrivals(newRoundTime = 0) {
+        arrivalsThisRound = [];
+        arrivedIdsSet.clear();
+        roundFinishedByCondition = false;
+        firstClaimedThisRound = false;
+        firstWinnerIdThisRound = null;
+        localPlayerFinishedRound = false;
+        lockedGoalSpot = null;
+        lastKnownRoundRef = Number(newRoundTime) || 0;
+        if (typeof claimedThisRound !== "undefined") {
+            claimedThisRound = false;
+        }
+        renderArrivalBoard();
+    }
+
+    function recordArrival(participantId, participantName, elapsedSec) {
+        const pid = String(participantId || "local_player");
+        if (arrivedIdsSet.has(pid)) {
+            return { added: false, isFirst: false, position: 0 };
+        }
+
+        arrivedIdsSet.add(pid);
+        // Solo el primer jugador que entra en toda la ronda puede obtener el First
+        const isFirst = !firstClaimedThisRound && arrivalsThisRound.length === 0;
+        if (isFirst) {
+            firstClaimedThisRound = true;
+            firstWinnerIdThisRound = pid;
+        }
+
+        const cleanElapsed = Math.max(0, Number(elapsedSec) || 0);
+        arrivalsThisRound.push({
+            id: pid,
+            name: participantName || "Perrito",
+            elapsed: cleanElapsed,
+            isFirst
+        });
+
+        renderArrivalBoard();
+        return { added: true, isFirst, position: arrivalsThisRound.length };
+    }
+
+    function finishCurrentRound(endReason) {
+        if (roundFinishedByCondition) return;
+        roundFinishedByCondition = true;
+
+        if (typeof appendSystemMessage === "function") {
+            appendSystemMessage(endReason);
+        }
+
+        if (typeof currentMapIndex !== "undefined" && typeof loadMap === "function") {
+            loadMap(currentMapIndex + 1, endReason);
+        }
+    }
+
+    function checkRoundCompletionConditions() {
+        if (roundFinishedByCondition) return;
+        if (typeof editorActive !== "undefined" && editorActive) return;
+
+        const curTime = typeof roundTime !== "undefined" ? roundTime : 0;
+        if (curTime < lastKnownRoundRef - 0.5) {
+            resetRoundArrivals(curTime);
+        }
+        lastKnownRoundRef = curTime;
+
+        const participants = getActiveRoomParticipantIds();
+        const allArrived = participants.size > 0 && arrivedIdsSet.size >= participants.size;
+        const maxTimeReached = curTime >= MAX_ROUND_DURATION_SEC;
+
+        if (allArrived) {
+            finishCurrentRound("🏁 ¡Todos los jugadores llegaron a la casita! Siguiente mapa.");
+        } else if (maxTimeReached) {
+            finishCurrentRound("⏱️ Tiempo máximo de 1m 03s alcanzado (fin por ausentes/retrasos). Siguiente mapa.");
+        }
+    }
+
+    function patchRoundFlow() {
+        // 1. Limpiar lista y liberar jugador al cargar o aplicar un mapa nuevo
+        if (typeof window.applyWorldData === "function" && !window.applyWorldData._tfmRoundHooked) {
+            const origApply = window.applyWorldData;
+            window.applyWorldData = function tfmApplyWorldData(mapData, customMessage) {
+                const res = origApply(mapData, customMessage);
+                resetRoundArrivals(typeof roundTime !== "undefined" ? roundTime : 0);
+                return res;
+            };
+            window.applyWorldData._tfmRoundHooked = true;
+        }
+
+        // 2. Mantener quieto en la casita al jugador que ya terminó y registrar su llegada
+        if (typeof window.update === "function" && !window.update._tfmRoundHooked) {
+            const origUpdate = window.update;
+            window.update = function tfmUpdate(dt) {
+                const hadGemBefore = typeof player !== "undefined" ? Boolean(player.hasGem) : false;
+                const myId = typeof mySocketId !== "undefined" && mySocketId ? String(mySocketId) : "local_player";
+                const alreadyArrivedBefore = arrivedIdsSet.has(myId) || localPlayerFinishedRound;
+
+                // Si ya llegó a la casita, guardar posición y congelar controles durante stepRunner
+                let savedKeys = null;
+                if (localPlayerFinishedRound && typeof player !== "undefined" && typeof keys !== "undefined") {
+                    freezeLocalPlayerInGoal();
+                    savedKeys = {
+                        left: keys.left,
+                        right: keys.right,
+                        up: keys.up,
+                        spaceJump: keys.spaceJump
+                    };
+                    keys.left = false;
+                    keys.right = false;
+                    keys.up = false;
+                    keys.spaceJump = false;
+                }
+
+                const prevClaimedThisRound = typeof claimedThisRound !== "undefined" ? claimedThisRound : false;
+                if (typeof claimedThisRound !== "undefined" && (firstClaimedThisRound || localPlayerFinishedRound)) {
+                    claimedThisRound = true;
+                }
+
+                let origRoundLimit = null;
+                let restoredLimit = false;
+                if (typeof currentMode !== "undefined" && currentMode && currentMode.roundLimit !== null) {
+                    origRoundLimit = currentMode.roundLimit;
+                    if (origRoundLimit < MAX_ROUND_DURATION_SEC) {
+                        currentMode.roundLimit = MAX_ROUND_DURATION_SEC;
+                        restoredLimit = true;
+                    }
+                }
+
+                try {
+                    origUpdate(dt);
+                } finally {
+                    if (savedKeys && typeof keys !== "undefined") {
+                        keys.left = savedKeys.left;
+                        keys.right = savedKeys.right;
+                        keys.up = savedKeys.up;
+                        keys.spaceJump = savedKeys.spaceJump;
+                    }
+                    if (restoredLimit && typeof currentMode !== "undefined" && currentMode) {
+                        currentMode.roundLimit = origRoundLimit;
+                    }
+                    if (typeof claimedThisRound !== "undefined" && (firstClaimedThisRound || localPlayerFinishedRound)) {
+                        claimedThisRound = true;
+                    } else if (typeof claimedThisRound !== "undefined" && !prevClaimedThisRound) {
+                        claimedThisRound = false;
+                    }
+                }
+
+                if (localPlayerFinishedRound) {
+                    freezeLocalPlayerInGoal();
+                } else if (typeof player !== "undefined" && typeof goal !== "undefined" && typeof overlaps === "function") {
+                    const reachedGoal = (hadGemBefore || player.hasGem) && overlaps(player, goal);
+                    if (reachedGoal && !alreadyArrivedBefore) {
+                        freezeLocalPlayerInGoal();
+
+                        const myName = (typeof profile !== "undefined" && profile.username) || player.name || "Perrito";
+                        const curSec = Number((typeof roundTime !== "undefined" ? roundTime : 0).toFixed(2));
+                        const outcome = recordArrival(myId, myName, curSec);
+
+                        if (outcome.added) {
+                            if (outcome.isFirst) {
+                                if (typeof loggedInAccount !== "undefined" && loggedInAccount && typeof profile !== "undefined") {
+                                    profile.firsts = (Number(profile.firsts) || 0) + 1;
+                                    if (typeof saveProfile === "function") saveProfile();
+                                }
+                                if (typeof sendPlayerState === "function") sendPlayerState();
+                                if (typeof socket !== "undefined" && socket && socket.readyState === WebSocket.OPEN) {
+                                    socket.send(JSON.stringify({ type: "claim_first" }));
+                                }
+                                if (typeof appendSystemMessage === "function") {
+                                    appendSystemMessage(`🥇 ¡${myName} ganó el FIRST en ${curSec.toFixed(2)}s! Quedas en la casita hasta que termine la ronda.`);
+                                }
+                            } else if (typeof appendSystemMessage === "function") {
+                                appendSystemMessage(`🏠 ${myName} llegó en puesto #${outcome.position} (${curSec.toFixed(2)}s) y queda en la casita.`);
+                            }
+                        }
+                    }
+                }
+
+                renderArrivalBoard();
+                checkRoundCompletionConditions();
+            };
+            window.update._tfmRoundHooked = true;
+        }
+
+        // 3. Registrar llegadas de jugadores remotos y anclar en casita a los que ya llegaron
+        if (typeof window.upsertRemotePlayer === "function" && !window.upsertRemotePlayer._tfmRoundHooked) {
+            const origUpsert = window.upsertRemotePlayer;
+            window.upsertRemotePlayer = function tfmUpsertRemote(p) {
+                const res = origUpsert(p);
+                if (p && p.id && typeof goal !== "undefined") {
+                    const rid = String(p.id);
+                    const px = Number(p.x);
+                    const py = Number(p.y);
+                    const inGoalBox =
+                        Number.isFinite(px) &&
+                        Number.isFinite(py) &&
+                        px + 28 > goal.x - 8 &&
+                        px < goal.x + goal.width + 8 &&
+                        py + 28 > goal.y - 8 &&
+                        py < goal.y + goal.height + 8;
+
+                    if (inGoalBox && !arrivedIdsSet.has(rid)) {
+                        const rName = p.name || "Perrito";
+                        const curSec = Number((typeof roundTime !== "undefined" ? roundTime : 0).toFixed(2));
+                        const outcome = recordArrival(rid, rName, curSec);
+                        if (outcome.added && typeof appendSystemMessage === "function") {
+                            appendSystemMessage(
+                                outcome.isFirst
+                                    ? `🥇 ¡${rName} ganó el FIRST en ${curSec.toFixed(2)}s!`
+                                    : `🏠 ${rName} llegó en puesto #${outcome.position} (${curSec.toFixed(2)}s).`
+                            );
+                        }
+                        checkRoundCompletionConditions();
+                    }
+
+                    if (arrivedIdsSet.has(rid) && typeof remotePlayers !== "undefined" && remotePlayers.has(p.id)) {
+                        const remObj = remotePlayers.get(p.id);
+                        const anchor = getGoalAnchorCoords();
+                        if (remObj) {
+                            remObj.x = anchor.x;
+                            remObj.y = anchor.y;
+                            remObj.targetX = anchor.x;
+                            remObj.targetY = anchor.y;
+                            remObj.vx = 0;
+                            remObj.vy = 0;
+                            remObj.onGround = true;
+                            remObj.runSpeedFactor = 0;
+                            remObj.runCycle = 0;
+                        }
+                    }
+                }
+                return res;
+            };
+            window.upsertRemotePlayer._tfmRoundHooked = true;
+        }
+
+        // 4. Interceptar round_won para que solo el primer jugador reciba First y no corte la ronda antes de tiempo
+        if (typeof socket !== "undefined" && socket && !socket._tfmRoundHooked) {
+            const origOnMessage = socket.onmessage;
+            if (typeof origOnMessage === "function") {
+                socket.onmessage = function tfmSocketOnMessage(event) {
+                    let parsed = null;
+                    try {
+                        parsed = JSON.parse(event.data);
+                    } catch (_) { }
+
+                    if (parsed && parsed.type === "round_won") {
+                        const wId = String(parsed.winnerId || `winner_${parsed.winnerName || "player"}`);
+                        const wName = parsed.winnerName || "Perrito";
+                        const wTime = typeof parsed.winTime === "number" ? parsed.winTime : (typeof roundTime !== "undefined" ? roundTime : 0);
+
+                        if (firstClaimedThisRound && firstWinnerIdThisRound !== wId) {
+                            return;
+                        }
+
+                        recordArrival(wId, wName, wTime);
+
+                        if (!roundFinishedByCondition && (typeof roundTime === "undefined" || roundTime < MAX_ROUND_DURATION_SEC)) {
+                            const participants = getActiveRoomParticipantIds();
+                            if (arrivedIdsSet.size < participants.size) {
+                                const clonedEvent = new MessageEvent("message", {
+                                    data: JSON.stringify({ ...parsed, type: "round_first_recorded_only" })
+                                });
+                                return origOnMessage.call(this, clonedEvent);
+                            }
+                        }
+                    }
+
+                    return origOnMessage.call(this, event);
+                };
+                socket._tfmRoundHooked = true;
+            }
+        }
+    }
+
+    ensureArrivalBoardUi();
+    patchRoundFlow();
+    renderArrivalBoard();
+})();
