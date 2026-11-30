@@ -83,32 +83,69 @@ function findClanByMember(username) {
     );
 }
 
-function persistAccount(username) {
-    if (!username || !accountsDb[username]) return;
-    db.saveAccount(username, accountsDb[username]);
+function findAccountByUsername(username) {
+    if (!username) return null;
+    if (accountsDb[username]) return { key: username, acc: accountsDb[username] };
+    const lower = String(username).toLowerCase();
+    for (const [k, v] of Object.entries(accountsDb)) {
+        if (String(k).toLowerCase() === lower) {
+            return { key: k, acc: v };
+        }
+    }
+    return null;
 }
 
-function persistNequiOrder(orderKey) {
+async function persistAccount(username) {
+    const found = findAccountByUsername(username);
+    if (!found || !found.acc) return;
+    try {
+        await db.saveAccount(found.key, found.acc);
+    } catch (err) {
+        console.error(`Error guardando cuenta "${found.key}" en DB:`, err.message);
+    }
+}
+
+async function persistNequiOrder(orderKey) {
     if (!orderKey || !nequiOrdersDb[orderKey]) return;
-    db.saveNequiOrder(orderKey, nequiOrdersDb[orderKey]);
+    try {
+        await db.saveNequiOrder(orderKey, nequiOrdersDb[orderKey]);
+    } catch (err) {
+        console.error(`Error guardando orden Nequi "${orderKey}":`, err.message);
+    }
 }
 
-function persistPendingMap(mapObj) {
+async function persistPendingMap(mapObj) {
     if (!mapObj || !mapObj.id) return;
-    db.upsertPendingMap(mapObj);
+    try {
+        await db.upsertPendingMap(mapObj);
+    } catch (err) {
+        console.error(`Error guardando mapa pendiente "${mapObj.id}":`, err.message);
+    }
 }
 
-function removePendingMap(mapId) {
+async function removePendingMap(mapId) {
     if (!mapId) return;
-    db.deletePendingMap(mapId);
+    try {
+        await db.deletePendingMap(mapId);
+    } catch (err) {
+        console.error(`Error eliminando mapa pendiente "${mapId}":`, err.message);
+    }
 }
 
-function persistApprovedMaps() {
-    db.syncApprovedMaps(approvedMapsDb);
+async function persistApprovedMaps() {
+    try {
+        await db.syncApprovedMaps(approvedMapsDb);
+    } catch (err) {
+        console.error("Error sincronizando mapas aprobados:", err.message);
+    }
 }
 
-function persistClans() {
-    db.syncClans(clansDb);
+async function persistClans() {
+    try {
+        await db.syncClans(clansDb);
+    } catch (err) {
+        console.error("Error sincronizando clanes:", err.message);
+    }
 }
 
 function getPendingNequiOrders() {
@@ -252,6 +289,7 @@ function getOrCreateRoom(roomName) {
             mapIndex: 0,
             roundStartTime: Date.now(),
             roundClaimed: false,
+            roundWinnerId: null,
             roundAdvancing: false,
             guideId: null,
             planks: []
@@ -334,7 +372,8 @@ function notifyAdmins(payload) {
 }
 
 function serializeClientState(client) {
-    const acc = client.accountUsername ? accountsDb[client.accountUsername] : null;
+    const found = client.accountUsername ? findAccountByUsername(client.accountUsername) : null;
+    const acc = found ? found.acc : null;
     const memberClan = client.accountUsername ? findClanByMember(client.accountUsername) : null;
     return {
         id: client.id,
@@ -378,6 +417,7 @@ function advanceRoomRound(room, reason = "round_complete") {
     room.mapIndex = (room.mapIndex + 1) % rotCount;
     room.roundStartTime = Date.now();
     room.roundClaimed = false;
+    room.roundWinnerId = null;
     room.planks = [];
 
     const nextGuideId = rotateRoomGuide(room);
@@ -514,7 +554,7 @@ wss.on("connection", (ws) => {
     clients.set(id, client);
     joinClientToRoom(client, "sala-1");
 
-    ws.on("message", (rawMessage) => {
+    ws.on("message", async (rawMessage) => {
         let msg;
         try {
             msg = JSON.parse(rawMessage.toString());
@@ -551,7 +591,7 @@ wss.on("connection", (ws) => {
             }
 
             if (msg.type === "register") {
-                if (accountsDb[username]) {
+                if (findAccountByUsername(username)) {
                     ws.send(
                         JSON.stringify({
                             type: "auth_result",
@@ -576,9 +616,10 @@ wss.on("connection", (ws) => {
                     gems: 0,
                     bestTime: null
                 };
-                persistAccount(username);
+                await persistAccount(username);
             } else {
-                const existing = accountsDb[username];
+                const found = findAccountByUsername(username);
+                const existing = found ? found.acc : null;
                 if (!existing || !verifyPassword(password, existing.passwordHash)) {
                     ws.send(
                         JSON.stringify({
@@ -592,14 +633,15 @@ wss.on("connection", (ws) => {
                 }
             }
 
-            client.accountUsername = username;
-            const acc = accountsDb[username];
+            const activeAccount = findAccountByUsername(username);
+            client.accountUsername = activeAccount ? activeAccount.key : username;
+            const acc = activeAccount ? activeAccount.acc : accountsDb[username];
             client.state.name = acc.username;
             client.state.color = acc.color || "#b46535";
             client.state.hat = acc.hat || "none";
             client.state.equippedAccessory = acc.equippedAccessory || "none";
 
-            const isAdmin = String(username).toLowerCase() === ADMIN_USERNAME;
+            const isAdmin = String(client.accountUsername).toLowerCase() === ADMIN_USERNAME;
             ws.send(
                 JSON.stringify({
                     type: "auth_result",
@@ -638,7 +680,8 @@ wss.on("connection", (ws) => {
         if (msg.type === "clan_create") {
             console.log("[WS clan_create]", { user: client.accountUsername, clan: msg.clan });
 
-            if (!client.accountUsername || !accountsDb[client.accountUsername]) {
+            const foundAcc = findAccountByUsername(client.accountUsername);
+            if (!client.accountUsername || !foundAcc) {
                 ws.send(
                     JSON.stringify({
                         type: "shop_result",
@@ -661,7 +704,7 @@ wss.on("connection", (ws) => {
                 return;
             }
 
-            const acc = accountsDb[client.accountUsername];
+            const acc = foundAcc.acc;
             const cleanName = String(msg.clan?.name || "").trim().slice(0, 24);
             const cleanTag = normalizeClanTag(msg.clan?.tag);
             const cleanMotto = String(msg.clan?.motto || "").trim().slice(0, 64) || "Siempre adelante.";
@@ -701,20 +744,20 @@ wss.on("connection", (ws) => {
             }
 
             acc.breads = (Number(acc.breads) || 0) - CLAN_CREATE_COST_BREADS;
-            persistAccount(client.accountUsername);
+            await persistAccount(foundAcc.key);
 
             const created = {
                 id: String(msg.clan?.id || `clan_${Date.now()}`),
                 name: cleanName,
                 tag: cleanTag,
-                leader: client.accountUsername,
+                leader: foundAcc.key,
                 motto: cleanMotto,
                 color: acc.color || "#38bdf8",
-                members: [{ username: client.accountUsername, role: "leader" }]
+                members: [{ username: foundAcc.key, role: "leader" }]
             };
 
             clansDb.unshift(created);
-            persistClans();
+            await persistClans();
 
             ws.send(
                 JSON.stringify({
@@ -742,9 +785,9 @@ wss.on("connection", (ws) => {
             if (!target) return;
 
             target.members = Array.isArray(target.members) ? target.members : [];
-            if (!target.members.some((m) => m.username === client.accountUsername)) {
+            if (!target.members.some((m) => String(m.username || "").toLowerCase() === String(client.accountUsername).toLowerCase())) {
                 target.members.push({ username: client.accountUsername, role: "member" });
-                persistClans();
+                await persistClans();
             }
 
             broadcastAll({
@@ -762,11 +805,13 @@ wss.on("connection", (ws) => {
             if (!target) return;
 
             const idx = clansDb.findIndex((c) => c.id === target.id);
-            const remaining = (target.members || []).filter((m) => m.username !== client.accountUsername);
-            if (target.leader === client.accountUsername && remaining.length === 0) {
+            const remaining = (target.members || []).filter(
+                (m) => String(m.username || "").toLowerCase() !== String(client.accountUsername).toLowerCase()
+            );
+            if (String(target.leader || "").toLowerCase() === String(client.accountUsername).toLowerCase() && remaining.length === 0) {
                 if (idx >= 0) clansDb.splice(idx, 1);
             } else {
-                if (target.leader === client.accountUsername) {
+                if (String(target.leader || "").toLowerCase() === String(client.accountUsername).toLowerCase()) {
                     const nextLeader = remaining.find((m) => m.role === "officer") || remaining[0];
                     if (nextLeader) {
                         nextLeader.role = "leader";
@@ -776,7 +821,7 @@ wss.on("connection", (ws) => {
                 target.members = remaining;
             }
 
-            persistClans();
+            await persistClans();
             broadcastAll({
                 clans: clansDb,
                 leaderboard: getLeaderboardData()
@@ -788,10 +833,10 @@ wss.on("connection", (ws) => {
         if (msg.type === "clan_toggle_role") {
             if (!client.accountUsername) return;
             const myClan = findClanByMember(client.accountUsername);
-            if (!myClan || myClan.leader !== client.accountUsername) return;
+            if (!myClan || String(myClan.leader || "").toLowerCase() !== String(client.accountUsername).toLowerCase()) return;
 
             const targetUsername = String(msg.targetUsername || "").trim();
-            if (!targetUsername || targetUsername === client.accountUsername) return;
+            if (!targetUsername || targetUsername.toLowerCase() === String(client.accountUsername).toLowerCase()) return;
 
             const member = (myClan.members || []).find(
                 (m) => String(m.username || "").toLowerCase() === targetUsername.toLowerCase()
@@ -799,7 +844,7 @@ wss.on("connection", (ws) => {
             if (!member) return;
 
             member.role = member.role === "officer" ? "member" : "officer";
-            persistClans();
+            await persistClans();
 
             broadcastAll({
                 clans: clansDb,
@@ -819,7 +864,7 @@ wss.on("connection", (ws) => {
             const actorRole = actorMember ? actorMember.role : null;
 
             const targetUsername = String(msg.targetUsername || "").trim();
-            if (!targetUsername || targetUsername === client.accountUsername) return;
+            if (!targetUsername || targetUsername.toLowerCase() === String(client.accountUsername).toLowerCase()) return;
 
             const targetMember = (myClan.members || []).find(
                 (m) => String(m.username || "").toLowerCase() === targetUsername.toLowerCase()
@@ -833,7 +878,7 @@ wss.on("connection", (ws) => {
             myClan.members = (myClan.members || []).filter(
                 (m) => String(m.username || "").toLowerCase() !== targetUsername.toLowerCase()
             );
-            persistClans();
+            await persistClans();
 
             for (const c of clients.values()) {
                 if (
@@ -880,9 +925,13 @@ wss.on("connection", (ws) => {
             if (clanChatDb.length > 60) clanChatDb.shift();
             db.appendClanChatMessage(chatEntry);
 
-            const memberSet = new Set((myClan.members || []).map((m) => m.username));
+            const memberSet = new Set((myClan.members || []).map((m) => String(m.username || "").toLowerCase()));
             for (const c of clients.values()) {
-                if (c.ws.readyState === WebSocket.OPEN && c.accountUsername && memberSet.has(c.accountUsername)) {
+                if (
+                    c.ws.readyState === WebSocket.OPEN &&
+                    c.accountUsername &&
+                    memberSet.has(String(c.accountUsername).toLowerCase())
+                ) {
                     c.ws.send(
                         JSON.stringify({
                             type: "clan_chat_message",
@@ -905,7 +954,7 @@ wss.on("connection", (ws) => {
                 targetRoom: String(msg.map.targetRoom || client.room || "sala-1")
             };
             pendingMapsDb.set(submitted.id, submitted);
-            persistPendingMap(submitted);
+            await persistPendingMap(submitted);
 
             notifyAdmins({
                 type: "custom_map_status",
@@ -926,7 +975,7 @@ wss.on("connection", (ws) => {
             if (!candidate) return;
 
             pendingMapsDb.delete(mapId);
-            removePendingMap(mapId);
+            await removePendingMap(mapId);
 
             if (decision === "approve") {
                 const approvedObj = {
@@ -941,7 +990,7 @@ wss.on("connection", (ws) => {
                 } else {
                     approvedMapsDb.push(approvedObj);
                 }
-                persistApprovedMaps();
+                await persistApprovedMaps();
             }
 
             broadcastAll({
@@ -969,10 +1018,11 @@ wss.on("connection", (ws) => {
         }
 
         if (msg.type === "collect_bread") {
-            if (!client.accountUsername || !accountsDb[client.accountUsername]) return;
-            const acc = accountsDb[client.accountUsername];
+            const foundAcc = findAccountByUsername(client.accountUsername);
+            if (!client.accountUsername || !foundAcc) return;
+            const acc = foundAcc.acc;
             acc.breads = (Number(acc.breads) || 0) + 1;
-            persistAccount(client.accountUsername);
+            await persistAccount(foundAcc.key);
             ws.send(
                 JSON.stringify({
                     type: "shop_result",
@@ -985,7 +1035,8 @@ wss.on("connection", (ws) => {
         }
 
         if (msg.type === "nequi_payment_submit") {
-            if (!client.accountUsername || !accountsDb[client.accountUsername]) {
+            const foundAcc = findAccountByUsername(client.accountUsername);
+            if (!client.accountUsername || !foundAcc) {
                 ws.send(
                     JSON.stringify({
                         type: "shop_result",
@@ -1043,7 +1094,7 @@ wss.on("connection", (ws) => {
             const orderId = reference || `NEQUI-${Date.now()}`;
             nequiOrdersDb[duplicateKey] = {
                 orderId,
-                username: client.accountUsername,
+                username: foundAcc.key,
                 packageId: pkg.id,
                 cop: pkg.cop,
                 gems: pkg.gems,
@@ -1051,11 +1102,11 @@ wss.on("connection", (ws) => {
                 status: "pending",
                 createdAt: new Date().toISOString()
             };
-            persistNequiOrder(duplicateKey);
+            await persistNequiOrder(duplicateKey);
 
             notifyAdmins({
                 type: "nequi_orders_updated",
-                systemMessage: `💜 Pago Nequi pendiente de "${client.accountUsername}": $${pkg.cop.toLocaleString("es-CO")} COP (${pkg.gems} 💎) • Comprobante: ${receiptCode}`,
+                systemMessage: `💜 Pago Nequi pendiente de "${foundAcc.key}": $${pkg.cop.toLocaleString("es-CO")} COP (${pkg.gems} 💎) • Comprobante: ${receiptCode}`,
                 pendingNequiOrders: getPendingNequiOrders()
             });
 
@@ -1065,7 +1116,7 @@ wss.on("connection", (ws) => {
                     ok: true,
                     pending: true,
                     message: `Solicitud enviada (${receiptCode} • $${pkg.cop.toLocaleString("es-CO")} COP). Apenas Camilo verifique el pago en Nequi Negocios recibirás tus +${pkg.gems} 💎.`,
-                    account: getPublicAccountData(accountsDb[client.accountUsername]),
+                    account: getPublicAccountData(foundAcc.acc),
                     leaderboard: getLeaderboardData()
                 })
             );
@@ -1095,16 +1146,21 @@ wss.on("connection", (ws) => {
             order.status = decision === "approve" ? "approved" : "rejected";
             order.reviewedBy = ADMIN_USERNAME;
             order.reviewedAt = new Date().toISOString();
-            persistNequiOrder(orderKey);
+            await persistNequiOrder(orderKey);
 
             if (decision === "approve") {
-                const targetAcc = accountsDb[order.username];
+                const foundTarget = findAccountByUsername(order.username);
+                const targetAcc = foundTarget ? foundTarget.acc : null;
                 if (targetAcc) {
                     targetAcc.gems = (Number(targetAcc.gems) || 0) + (Number(order.gems) || 0);
-                    persistAccount(order.username);
+                    await persistAccount(foundTarget.key);
 
                     for (const c of clients.values()) {
-                        if (c.ws.readyState === WebSocket.OPEN && c.accountUsername === order.username) {
+                        if (
+                            c.ws.readyState === WebSocket.OPEN &&
+                            c.accountUsername &&
+                            String(c.accountUsername).toLowerCase() === String(order.username).toLowerCase()
+                        ) {
                             c.ws.send(
                                 JSON.stringify({
                                     type: "shop_result",
@@ -1119,7 +1175,11 @@ wss.on("connection", (ws) => {
                 }
             } else {
                 for (const c of clients.values()) {
-                    if (c.ws.readyState === WebSocket.OPEN && c.accountUsername === order.username) {
+                    if (
+                        c.ws.readyState === WebSocket.OPEN &&
+                        c.accountUsername &&
+                        String(c.accountUsername).toLowerCase() === String(order.username).toLowerCase()
+                    ) {
                         c.ws.send(
                             JSON.stringify({
                                 type: "shop_result",
@@ -1156,7 +1216,8 @@ wss.on("connection", (ws) => {
         }
 
         if (msg.type === "shop_buy") {
-            if (!client.accountUsername || !accountsDb[client.accountUsername]) {
+            const foundAcc = findAccountByUsername(client.accountUsername);
+            if (!client.accountUsername || !foundAcc) {
                 ws.send(
                     JSON.stringify({
                         type: "shop_result",
@@ -1179,7 +1240,7 @@ wss.on("connection", (ws) => {
                 return;
             }
 
-            const acc = accountsDb[client.accountUsername];
+            const acc = foundAcc.acc;
             acc.unlockedItems = Array.isArray(acc.unlockedItems) ? acc.unlockedItems : [];
             if (acc.unlockedItems.includes(msg.itemId)) {
                 ws.send(
@@ -1232,7 +1293,7 @@ wss.on("connection", (ws) => {
                 client.state.equippedAccessory = item.value;
             }
 
-            persistAccount(client.accountUsername);
+            await persistAccount(foundAcc.key);
 
             ws.send(
                 JSON.stringify({
@@ -1252,9 +1313,10 @@ wss.on("connection", (ws) => {
         }
 
         if (msg.type === "shop_equip") {
-            if (!client.accountUsername || !accountsDb[client.accountUsername]) return;
+            const foundAcc = findAccountByUsername(client.accountUsername);
+            if (!client.accountUsername || !foundAcc) return;
             const item = SHOP_ITEMS[msg.itemId];
-            const acc = accountsDb[client.accountUsername];
+            const acc = foundAcc.acc;
             acc.unlockedItems = Array.isArray(acc.unlockedItems) ? acc.unlockedItems : [];
             if (!item || !acc.unlockedItems.includes(msg.itemId)) return;
 
@@ -1269,7 +1331,7 @@ wss.on("connection", (ws) => {
                 client.state.equippedAccessory = item.value;
             }
 
-            persistAccount(client.accountUsername);
+            await persistAccount(foundAcc.key);
             broadcastToRoom(client.room, {
                 type: "player_state",
                 player: serializeClientState(client)
@@ -1322,7 +1384,8 @@ wss.on("connection", (ws) => {
 
         if (msg.type === "state") {
             let accountChanged = false;
-            const acc = client.accountUsername ? accountsDb[client.accountUsername] : null;
+            const foundAcc = client.accountUsername ? findAccountByUsername(client.accountUsername) : null;
+            const acc = foundAcc ? foundAcc.acc : null;
 
             if (!client.accountUsername && typeof msg.name === "string" && msg.name.trim()) {
                 client.state.name = msg.name.trim().slice(0, 16);
@@ -1351,8 +1414,8 @@ wss.on("connection", (ws) => {
                     accountChanged = true;
                 }
             }
-            if (accountChanged && client.accountUsername) {
-                persistAccount(client.accountUsername);
+            if (accountChanged && foundAcc) {
+                await persistAccount(foundAcc.key);
             }
             if (typeof msg.equippedTitle === "string" && msg.equippedTitle.trim()) {
                 client.state.equippedTitle = msg.equippedTitle.trim().slice(0, 50);
@@ -1401,32 +1464,56 @@ wss.on("connection", (ws) => {
             });
         } else if (msg.type === "claim_first") {
             const room = getOrCreateRoom(client.room);
-            if (room.roundClaimed) return;
+            if (room.roundClaimed) {
+                console.log("[WS claim_first ignorado: ronda ya reclamada]", {
+                    room: room.name,
+                    sender: client.id,
+                    winnerId: room.roundWinnerId
+                });
+                return;
+            }
             room.roundClaimed = true;
+            room.roundWinnerId = client.id;
 
             const winTimeNum = Math.max(0.01, Number(((Date.now() - room.roundStartTime) / 1000).toFixed(2)));
             const winTime = winTimeNum.toFixed(2);
-            const winnerName = client.state.name;
+            const winnerName = client.accountUsername || client.state.name;
             const rotCount = Math.max(1, getRoomRotationCount(room.name));
             const nextMapIndex = (room.mapIndex + 1) % rotCount;
 
             let winnerAccountPublic = null;
-            if (client.accountUsername && accountsDb[client.accountUsername]) {
-                const acc = accountsDb[client.accountUsername];
-                acc.firsts = (Number(acc.firsts) || 0) + 1;
+            const foundWinner = client.accountUsername ? findAccountByUsername(client.accountUsername) : null;
+            if (foundWinner && foundWinner.acc) {
+                const acc = foundWinner.acc;
+                const prevFirsts = Number(acc.firsts) || 0;
+                acc.firsts = prevFirsts + 1;
                 acc.rounds = (Number(acc.rounds) || 0) + 1;
                 if (acc.bestTime === null || typeof acc.bestTime !== "number" || winTimeNum < acc.bestTime) {
                     acc.bestTime = winTimeNum;
                 }
-                persistAccount(client.accountUsername);
+                await persistAccount(foundWinner.key);
                 winnerAccountPublic = getPublicAccountData(acc);
+                console.log("[WS claim_first acreditado]", {
+                    room: room.name,
+                    account: foundWinner.key,
+                    firsts: `${prevFirsts} -> ${acc.firsts}`,
+                    winTime
+                });
+            } else {
+                console.log("[WS claim_first invitado o cuenta no encontrada]", {
+                    room: room.name,
+                    clientId: client.id,
+                    accountUsername: client.accountUsername
+                });
             }
 
             for (const other of getRoomClients(room.name)) {
-                if (other.id !== client.id && other.accountUsername && accountsDb[other.accountUsername]) {
-                    const otherAcc = accountsDb[other.accountUsername];
-                    otherAcc.rounds = (Number(otherAcc.rounds) || 0) + 1;
-                    persistAccount(other.accountUsername);
+                if (other.id !== client.id && other.accountUsername) {
+                    const foundOther = findAccountByUsername(other.accountUsername);
+                    if (foundOther && foundOther.acc) {
+                        foundOther.acc.rounds = (Number(foundOther.acc.rounds) || 0) + 1;
+                        await persistAccount(foundOther.key);
+                    }
                 }
             }
 
@@ -1472,10 +1559,10 @@ wss.on("connection", (ws) => {
 
 async function startServer() {
     const initial = await db.loadInitialState();
-    accountsDb = initial.accountsDb;
-    nequiOrdersDb = initial.nequiOrdersDb;
-    approvedMapsDb = initial.approvedMapsDb;
-    pendingMapsDb = initial.pendingMapsDb;
+    accountsDb = initial.accountsDb || {};
+    nequiOrdersDb = initial.nequiOrdersDb || {};
+    approvedMapsDb = Array.isArray(initial.approvedMapsDb) ? initial.approvedMapsDb : [];
+    pendingMapsDb = initial.pendingMapsDb instanceof Map ? initial.pendingMapsDb : new Map();
     clansDb = Array.isArray(initial.clansDb) ? initial.clansDb : [];
     clanChatDb = Array.isArray(initial.clanChatDb) ? initial.clanChatDb : [];
 
