@@ -6881,20 +6881,28 @@ ensureCommandsTabUi();
     function syncArrivalsPanelOnLogin() {
         const isLoginOpen = Boolean(authModal && authModal.classList.contains("open"));
 
-        document.querySelectorAll("div, aside, section").forEach((el) => {
+        document.querySelectorAll("div, aside, section, span").forEach((el) => {
             if (el.closest("#authModal") || el.closest("#tfdLoginCanvas")) return;
-            const txt = (el.textContent || "").trim();
-            const isArrivalsBox =
-                txt.includes("Llegadas") &&
-                (txt.includes("casita") || txt.includes("/1m") || txt.includes("0/"));
+            // Nunca ocultar contenedores que tengan botones (evita ocultar sonido u otros controles)
+            if (el.querySelector("button")) return;
 
-            if (isArrivalsBox && el.offsetHeight > 0 && el.offsetHeight < 220 && el.offsetWidth < 420) {
+            const txt = (el.textContent || "").trim();
+            const hasArrivalsText =
+                txt.includes("Aún no entra nadie a la casita") ||
+                (txt.startsWith("🏠 Llegadas") && txt.length < 140);
+
+            if (!hasArrivalsText) return;
+
+            const rect = el.getBoundingClientRect();
+            const isSmallWidget = rect.width > 0 && rect.width < 420 && rect.height > 0 && rect.height < 180;
+
+            if (isSmallWidget) {
                 el.style.display = isLoginOpen ? "none" : "";
             }
         });
     }
 
-    setInterval(syncArrivalsPanelOnLogin, 200);
+    setInterval(syncArrivalsPanelOnLogin, 250);
     syncArrivalsPanelOnLogin();
 })();
 
