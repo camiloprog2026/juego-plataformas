@@ -7419,17 +7419,18 @@ requestAnimationFrame(frame);
         syncMusicToCurrentMap(true);
     }, 200);
 })();
-// --- Lista de llegada estilo TFM (oculta mientras el modal de login está abierto) ---
-(() => {
-    const ARRIVAL_LIST_ID = "tfmArrivalBoard";
-    const MAX_SLOTS = 12;
-    const ROUND_DURATION_MS = 120000; // 2 minutos por ronda (ajusta si usas otro tiempo)
-
-    let arrivalOrder = [];
-    let arrivedIds = new Set();
-    let roundStartTime = Date.now();
+// --- Lista de llegada estilo TFM + First exclusivo del #1 + jugador quieto en casita + fin al llegar todos o máx 63s ---
+(function () {
+    const MAX_ROUND_DURATION_SEC = 63; // 1 minuto y 3 segundos máximo por partida
+    let arrivalsThisRound = [];
+    const arrivedIdsSet = new Set();
     let roundFinishedByCondition = false;
-    let lastKnownCount = 0;
+    let firstClaimedThisRound = false;
+    let firstWinnerIdThisRound = null;
+    let lastKnownRoundRef = typeof roundTime !== "undefined" ? roundTime : 0;
+
+    let localPlayerFinishedRound = false;
+    let lockedGoalSpot = null;
 
     function isLoginModalVisible() {
         const authModal = document.getElementById("authModal");
@@ -7438,232 +7439,482 @@ requestAnimationFrame(frame);
         return authModal.classList.contains("open") && style.display !== "none" && style.visibility !== "hidden";
     }
 
+    function getGoalAnchorCoords() {
+        if (typeof goal === "undefined" || !goal) {
+            return {
+                x: typeof player !== "undefined" ? player.x : 706,
+                y: typeof player !== "undefined" ? player.y : 326
+            };
+        }
+        const pw = typeof player !== "undefined" && player.width ? player.width : 28;
+        const ph = typeof player !== "undefined" && player.height ? player.height : 28;
+        const ax = Math.round(goal.x + (goal.width - pw) / 2);
+        const ay = Math.round(goal.y + goal.height - ph);
+        return { x: ax, y: ay };
+    }
+
+    function freezeLocalPlayerInGoal() {
+        if (typeof player === "undefined" || !player) return;
+        if (!lockedGoalSpot) {
+            lockedGoalSpot = getGoalAnchorCoords();
+        }
+        localPlayerFinishedRound = true;
+        player.x = lockedGoalSpot.x;
+        player.y = lockedGoalSpot.y;
+        player.vx = 0;
+        player.vy = 0;
+        player.onGround = true;
+        player.isClimbing = false;
+        player.wallJumpLock = 0;
+        player.wallJumpCooldown = 0;
+        player.runSpeedFactor = 0;
+        player.runCycle = 0;
+    }
+
     function ensureArrivalBoardUi() {
-        let board = document.getElementById(ARRIVAL_LIST_ID);
-        if (!board) {
-            board = document.createElement("aside");
-            board.id = ARRIVAL_LIST_ID;
-            board.setAttribute("aria-label", "Lista de llegada");
-            board.style.cssText = [
-                "position:fixed",
-                "top:14px",
-                "right:14px",
-                "width:225px",
-                "max-height:72vh",
-                "overflow-y:auto",
-                "background:rgba(15, 23, 42, 0.86)",
-                "color:#f8fafc",
-                "border:1px solid rgba(148, 163, 184, 0.35)",
-                "border-radius:10px",
-                "padding:10px 12px",
-                "font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif",
-                "font-size:12px",
-                "line-height:1.35",
-                "box-shadow:0 8px 24px rgba(0,0,0,0.35)",
-                "backdrop-filter:blur(6px)",
-                "z-index:9995",
-                "pointer-events:none",
-                "display:none"
-            ].join(";");
+        if (!document.getElementById("tfmArrivalStyle")) {
+            const style = document.createElement("style");
+            style.id = "tfmArrivalStyle";
+            style.textContent = `
+              #tfmArrivalBoard {
+                position: fixed;
+                top: 52px;
+                right: 16px;
+                width: 248px;
+                max-height: 250px;
+                overflow-y: auto;
+                background: rgba(15, 23, 42, 0.88);
+                border: 1px solid #334155;
+                border-left: 4px solid #f59e0b;
+                border-radius: 10px;
+                padding: 10px 12px;
+                color: #f8fafc;
+                font-family: system-ui, -apple-system, sans-serif;
+                font-size: 12px;
+                z-index: 9995;
+                box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+                pointer-events: none;
+              }
+              #tfmArrivalBoard .tfm-board-head {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                gap: 6px;
+                margin-bottom: 8px;
+                padding-bottom: 6px;
+                border-bottom: 1px solid rgba(148, 163, 184, 0.22);
+                font-weight: 800;
+                font-size: 12px;
+              }
+              #tfmArrivalBoard .tfm-timer-pill {
+                background: rgba(56, 189, 248, 0.16);
+                color: #7dd3fc;
+                border: 1px solid rgba(56, 189, 248, 0.4);
+                border-radius: 999px;
+                padding: 1px 7px;
+                font-variant-numeric: tabular-nums;
+                font-size: 11px;
+              }
+              #tfmArrivalBoard .tfm-arrival-list {
+                display: flex;
+                flex-direction: column;
+                gap: 4px;
+              }
+              #tfmArrivalBoard .tfm-arrival-row {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                gap: 6px;
+                padding: 4px 7px;
+                border-radius: 6px;
+                background: rgba(30, 41, 59, 0.78);
+                border: 1px solid rgba(71, 85, 105, 0.45);
+                font-variant-numeric: tabular-nums;
+              }
+              #tfmArrivalBoard .tfm-arrival-row.is-first {
+                background: rgba(245, 158, 11, 0.2);
+                border-color: rgba(251, 191, 36, 0.7);
+              }
+              #tfmArrivalBoard .tfm-empty {
+                color: #94a3b8;
+                font-size: 11px;
+                padding: 4px 0;
+              }
+              body.is-game-fullscreen #tfmArrivalBoard {
+                top: 14px;
+                right: 14px;
+              }
+            `;
+            document.head.appendChild(style);
+        }
 
-            const title = document.createElement("div");
-            title.id = "tfmArrivalTitle";
-            title.style.cssText = "font-weight:700;font-size:13px;margin-bottom:8px;letter-spacing:0.2px;";
-            title.textContent = "🏠 Llegadas";
-
-            const list = document.createElement("ol");
-            list.id = "tfmArrivalList";
-            list.style.cssText = "margin:0;padding-left:18px;";
-
-            board.appendChild(title);
-            board.appendChild(list);
+        if (!document.getElementById("tfmArrivalBoard")) {
+            const board = document.createElement("div");
+            board.id = "tfmArrivalBoard";
+            board.style.display = isLoginModalVisible() ? "none" : "";
+            board.innerHTML = `
+              <div class="tfm-board-head">
+                <span>🏠 Llegadas</span>
+                <span id="tfmRoundClockBadge" class="tfm-timer-pill">0.0s / 63s</span>
+              </div>
+              <div id="tfmArrivalList" class="tfm-arrival-list">
+                <div class="tfm-empty">Aún no entra nadie a la casita...</div>
+              </div>
+            `;
             document.body.appendChild(board);
         }
-        return board;
     }
 
-    function getPlayersArray() {
-        if (Array.isArray(window.players)) return window.players;
-        if (window.gameState && Array.isArray(window.gameState.players)) return window.gameState.players;
-        if (window.room && Array.isArray(window.room.players)) return window.room.players;
-        return [];
+    function formatElapsedBadge(sec) {
+        const safe = Math.max(0, Number(sec) || 0);
+        const mins = Math.floor(safe / 60);
+        const rem = (safe % 60).toFixed(1).padStart(4, "0");
+        return mins > 0 ? `${mins}m ${rem}s` : `${rem}s`;
     }
 
-    function getPlayerId(p, idx) {
-        return String(p?.id ?? p?.socketId ?? p?.playerId ?? p?.name ?? `p_${idx}`);
-    }
+    function getActiveRoomParticipantIds() {
+        const ids = new Set();
+        const myId = typeof mySocketId !== "undefined" && mySocketId ? String(mySocketId) : "local_player";
+        ids.add(myId);
 
-    function getPlayerName(p, idx) {
-        return String(p?.name ?? p?.username ?? p?.nick ?? `Jugador ${idx + 1}`);
-    }
-
-    function hasPlayerArrived(p) {
-        if (!p || typeof p !== "object") return false;
-        return Boolean(
-            p.arrived === true ||
-            p.hasCheese === true ||
-            p.finished === true ||
-            p.enteredHole === true ||
-            p.inHole === true ||
-            p.reachedGoal === true
-        );
-    }
-
-    function getRemainingSeconds() {
-        const elapsed = Date.now() - roundStartTime;
-        return Math.max(0, Math.ceil((ROUND_DURATION_MS - elapsed) / 1000));
-    }
-
-    function formatTime(sec) {
-        const m = Math.floor(sec / 60);
-        const s = sec % 60;
-        return `${m}:${String(s).padStart(2, "0")}`;
-    }
-
-    function resetRoundArrivalState() {
-        arrivalOrder = [];
-        arrivedIds = new Set();
-        roundStartTime = Date.now();
-        roundFinishedByCondition = false;
-        renderArrivalBoard();
-    }
-
-    function syncArrivalsFromPlayers() {
-        if (isLoginModalVisible()) return;
-
-        const players = getPlayersArray();
-        if (players.length > 0 && players.length < lastKnownCount && arrivalOrder.length > 0) {
-            const activeIds = new Set(players.map((p, i) => getPlayerId(p, i)));
-            const anyActiveArrived = players.some((p) => hasPlayerArrived(p));
-            if (!anyActiveArrived && arrivalOrder.every((entry) => !activeIds.has(entry.id))) {
-                arrivalOrder = [];
-                arrivedIds.clear();
-                roundStartTime = Date.now();
-                roundFinishedByCondition = false;
-            }
-        }
-        lastKnownCount = players.length;
-
-        players.forEach((p, idx) => {
-            if (!hasPlayerArrived(p)) return;
-            const id = getPlayerId(p, idx);
-            if (arrivedIds.has(id)) return;
-
-            arrivedIds.add(id);
-            const elapsedSec = Math.max(0, ((Date.now() - roundStartTime) / 1000)).toFixed(1);
-            arrivalOrder.push({
-                id,
-                name: getPlayerName(p, idx),
-                timeSec: elapsedSec
+        if (typeof remotePlayers !== "undefined" && remotePlayers && typeof remotePlayers.forEach === "function") {
+            remotePlayers.forEach((remote, key) => {
+                const rid = remote && remote.id ? String(remote.id) : String(key);
+                if (rid) ids.add(rid);
             });
-        });
-    }
-
-    function checkRoundCompletionConditions() {
-        if (roundFinishedByCondition || isLoginModalVisible()) return;
-
-        const players = getPlayersArray();
-        const totalPlayers = players.length;
-        const arrivedCount = arrivalOrder.length;
-        const remainingSec = getRemainingSeconds();
-
-        const allArrived = totalPlayers > 0 && arrivedCount >= totalPlayers;
-        const timeExpired = remainingSec <= 0;
-
-        if (allArrived || timeExpired) {
-            roundFinishedByCondition = true;
-            window.dispatchEvent(new CustomEvent("tfm:roundShouldEnd", {
-                detail: {
-                    reason: allArrived ? "all_arrived" : "time_expired",
-                    arrivals: arrivalOrder.slice()
-                }
-            }));
         }
+        return ids;
     }
 
     function renderArrivalBoard() {
-        const board = ensureArrivalBoardUi();
+        ensureArrivalBoardUi();
+        const board = document.getElementById("tfmArrivalBoard");
+        if (board) {
+            if (isLoginModalVisible()) {
+                board.style.display = "none";
+                return;
+            }
+            board.style.display = "";
+        }
 
-        if (isLoginModalVisible()) {
-            board.style.display = "none";
+        const listEl = document.getElementById("tfmArrivalList");
+        const clockEl = document.getElementById("tfmRoundClockBadge");
+        const curTime = typeof roundTime !== "undefined" ? roundTime : 0;
+        const participants = getActiveRoomParticipantIds();
+
+        if (clockEl) {
+            clockEl.textContent = `${formatElapsedBadge(curTime)} / 1m 03s (${arrivedIdsSet.size}/${participants.size})`;
+        }
+
+        if (!listEl) return;
+        listEl.innerHTML = "";
+
+        if (!arrivalsThisRound.length) {
+            listEl.innerHTML = '<div class="tfm-empty">Aún no entra nadie a la casita...</div>';
             return;
         }
 
-        board.style.display = "block";
+        arrivalsThisRound.forEach((entry, idx) => {
+            const row = document.createElement("div");
+            row.className = `tfm-arrival-row${entry.isFirst ? " is-first" : ""}`;
 
-        const title = document.getElementById("tfmArrivalTitle");
-        const list = document.getElementById("tfmArrivalList");
-        if (!title || !list) return;
+            const pos = idx + 1;
+            const medal = entry.isFirst ? "🥇 FIRST" : pos === 2 ? "🥈 #2" : pos === 3 ? "🥉 #3" : `#${pos}`;
 
-        const players = getPlayersArray();
-        const totalLabel = players.length > 0 ? `${arrivalOrder.length}/${players.length}` : `${arrivalOrder.length}`;
-        const remSec = getRemainingSeconds();
-        title.textContent = `🏠 Llegadas (${totalLabel}) · ⏱ ${formatTime(remSec)}`;
+            const leftSpan = document.createElement("span");
+            leftSpan.style.cssText = "overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:148px;";
+            leftSpan.textContent = `${medal} ${entry.name}`;
 
-        list.innerHTML = "";
-        if (arrivalOrder.length === 0) {
-            const empty = document.createElement("li");
-            empty.textContent = "Nadie ha llegado aún...";
-            empty.style.cssText = "list-style:none;margin-left:-18px;color:#94a3b8;";
-            list.appendChild(empty);
-            return;
-        }
+            const rightSpan = document.createElement("span");
+            rightSpan.style.cssText = "color:#cbd5e1;font-weight:700;";
+            rightSpan.textContent = `+${Number(entry.elapsed || 0).toFixed(2)}s`;
 
-        arrivalOrder.slice(0, MAX_SLOTS).forEach((entry, index) => {
-            const li = document.createElement("li");
-            li.style.cssText = "margin-bottom:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;";
-            const medal = index === 0 ? "🥇 " : index === 1 ? "🥈 " : index === 2 ? "🥉 " : "";
-            li.textContent = `${medal}${entry.name} (${entry.timeSec}s)`;
-            list.appendChild(li);
+            row.appendChild(leftSpan);
+            row.appendChild(rightSpan);
+            listEl.appendChild(row);
         });
     }
 
-    window.tfmArrivalSystem = {
-        resetRound: resetRoundArrivalState,
-        getArrivals: () => arrivalOrder.slice(),
-        refresh: () => {
-            syncArrivalsFromPlayers();
-            checkRoundCompletionConditions();
-            renderArrivalBoard();
+    function resetRoundArrivals(newRoundTime = 0) {
+        arrivalsThisRound = [];
+        arrivedIdsSet.clear();
+        roundFinishedByCondition = false;
+        firstClaimedThisRound = false;
+        firstWinnerIdThisRound = null;
+        localPlayerFinishedRound = false;
+        lockedGoalSpot = null;
+        lastKnownRoundRef = Number(newRoundTime) || 0;
+        if (typeof claimedThisRound !== "undefined") {
+            claimedThisRound = false;
         }
-    };
+        renderArrivalBoard();
+    }
 
-    if (typeof window.update === "function") {
-        const prevUpdate = window.update;
-        window.update = function (...args) {
-            const res = prevUpdate.apply(this, args);
-            if (!isLoginModalVisible()) {
-                syncArrivalsFromPlayers();
+    function recordArrival(participantId, participantName, elapsedSec) {
+        const pid = String(participantId || "local_player");
+        if (arrivedIdsSet.has(pid)) {
+            return { added: false, isFirst: false, position: 0 };
+        }
+
+        arrivedIdsSet.add(pid);
+        // Solo el primer jugador que entra en toda la ronda puede obtener el First
+        const isFirst = !firstClaimedThisRound && arrivalsThisRound.length === 0;
+        if (isFirst) {
+            firstClaimedThisRound = true;
+            firstWinnerIdThisRound = pid;
+        }
+
+        const cleanElapsed = Math.max(0, Number(elapsedSec) || 0);
+        arrivalsThisRound.push({
+            id: pid,
+            name: participantName || "Perrito",
+            elapsed: cleanElapsed,
+            isFirst
+        });
+
+        renderArrivalBoard();
+        return { added: true, isFirst, position: arrivalsThisRound.length };
+    }
+
+    function finishCurrentRound(endReason) {
+        if (roundFinishedByCondition) return;
+        roundFinishedByCondition = true;
+
+        if (typeof appendSystemMessage === "function") {
+            appendSystemMessage(endReason);
+        }
+
+        if (typeof currentMapIndex !== "undefined" && typeof loadMap === "function") {
+            loadMap(currentMapIndex + 1, endReason);
+        }
+    }
+
+    function checkRoundCompletionConditions() {
+        if (isLoginModalVisible()) return;
+        if (roundFinishedByCondition) return;
+        if (typeof editorActive !== "undefined" && editorActive) return;
+
+        const curTime = typeof roundTime !== "undefined" ? roundTime : 0;
+        if (curTime < lastKnownRoundRef - 0.5) {
+            resetRoundArrivals(curTime);
+        }
+        lastKnownRoundRef = curTime;
+
+        const participants = getActiveRoomParticipantIds();
+        const allArrived = participants.size > 0 && arrivedIdsSet.size >= participants.size;
+        const maxTimeReached = curTime >= MAX_ROUND_DURATION_SEC;
+
+        if (allArrived) {
+            finishCurrentRound("🏁 ¡Todos los jugadores llegaron a la casita! Siguiente mapa.");
+        } else if (maxTimeReached) {
+            finishCurrentRound("⏱️ Tiempo máximo de 1m 03s alcanzado (fin por ausentes/retrasos). Siguiente mapa.");
+        }
+    }
+
+    function patchRoundFlow() {
+        // 1. Limpiar lista y liberar jugador al cargar o aplicar un mapa nuevo
+        if (typeof window.applyWorldData === "function" && !window.applyWorldData._tfmRoundHooked) {
+            const origApply = window.applyWorldData;
+            window.applyWorldData = function tfmApplyWorldData(mapData, customMessage) {
+                const res = origApply(mapData, customMessage);
+                resetRoundArrivals(typeof roundTime !== "undefined" ? roundTime : 0);
+                return res;
+            };
+            window.applyWorldData._tfmRoundHooked = true;
+        }
+
+        // 2. Mantener quieto en la casita al jugador que ya terminó y registrar su llegada
+        if (typeof window.update === "function" && !window.update._tfmRoundHooked) {
+            const origUpdate = window.update;
+            window.update = function tfmUpdate(dt) {
+                if (isLoginModalVisible()) {
+                    renderArrivalBoard();
+                    return;
+                }
+
+                const hadGemBefore = typeof player !== "undefined" ? Boolean(player.hasGem) : false;
+                const myId = typeof mySocketId !== "undefined" && mySocketId ? String(mySocketId) : "local_player";
+                const alreadyArrivedBefore = arrivedIdsSet.has(myId) || localPlayerFinishedRound;
+
+                // Si ya llegó a la casita, guardar posición y congelar controles durante stepRunner
+                let savedKeys = null;
+                if (localPlayerFinishedRound && typeof player !== "undefined" && typeof keys !== "undefined") {
+                    freezeLocalPlayerInGoal();
+                    savedKeys = {
+                        left: keys.left,
+                        right: keys.right,
+                        up: keys.up,
+                        spaceJump: keys.spaceJump
+                    };
+                    keys.left = false;
+                    keys.right = false;
+                    keys.up = false;
+                    keys.spaceJump = false;
+                }
+
+                const prevClaimedThisRound = typeof claimedThisRound !== "undefined" ? claimedThisRound : false;
+                if (typeof claimedThisRound !== "undefined" && (firstClaimedThisRound || localPlayerFinishedRound)) {
+                    claimedThisRound = true;
+                }
+
+                let origRoundLimit = null;
+                let restoredLimit = false;
+                if (typeof currentMode !== "undefined" && currentMode && currentMode.roundLimit !== null) {
+                    origRoundLimit = currentMode.roundLimit;
+                    if (origRoundLimit < MAX_ROUND_DURATION_SEC) {
+                        currentMode.roundLimit = MAX_ROUND_DURATION_SEC;
+                        restoredLimit = true;
+                    }
+                }
+
+                try {
+                    origUpdate(dt);
+                } finally {
+                    if (savedKeys && typeof keys !== "undefined") {
+                        keys.left = savedKeys.left;
+                        keys.right = savedKeys.right;
+                        keys.up = savedKeys.up;
+                        keys.spaceJump = savedKeys.spaceJump;
+                    }
+                    if (restoredLimit && typeof currentMode !== "undefined" && currentMode) {
+                        currentMode.roundLimit = origRoundLimit;
+                    }
+                    if (typeof claimedThisRound !== "undefined" && (firstClaimedThisRound || localPlayerFinishedRound)) {
+                        claimedThisRound = true;
+                    } else if (typeof claimedThisRound !== "undefined" && !prevClaimedThisRound) {
+                        claimedThisRound = false;
+                    }
+                }
+
+                if (localPlayerFinishedRound) {
+                    freezeLocalPlayerInGoal();
+                } else if (typeof player !== "undefined" && typeof goal !== "undefined" && typeof overlaps === "function") {
+                    const reachedGoal = (hadGemBefore || player.hasGem) && overlaps(player, goal);
+                    if (reachedGoal && !alreadyArrivedBefore) {
+                        freezeLocalPlayerInGoal();
+
+                        const myName = (typeof profile !== "undefined" && profile.username) || player.name || "Perrito";
+                        const curSec = Number((typeof roundTime !== "undefined" ? roundTime : 0).toFixed(2));
+                        const outcome = recordArrival(myId, myName, curSec);
+
+                        if (outcome.added) {
+                            if (outcome.isFirst) {
+                                if (typeof loggedInAccount !== "undefined" && loggedInAccount && typeof profile !== "undefined") {
+                                    profile.firsts = (Number(profile.firsts) || 0) + 1;
+                                    if (typeof saveProfile === "function") saveProfile();
+                                }
+                                if (typeof sendPlayerState === "function") sendPlayerState();
+                                if (typeof socket !== "undefined" && socket && socket.readyState === WebSocket.OPEN) {
+                                    socket.send(JSON.stringify({ type: "claim_first" }));
+                                }
+                                if (typeof appendSystemMessage === "function") {
+                                    appendSystemMessage(`🥇 ¡${myName} ganó el FIRST en ${curSec.toFixed(2)}s! Quedas en la casita hasta que termine la ronda.`);
+                                }
+                            } else if (typeof appendSystemMessage === "function") {
+                                appendSystemMessage(`🏠 ${myName} llegó en puesto #${outcome.position} (${curSec.toFixed(2)}s) y queda en la casita.`);
+                            }
+                        }
+                    }
+                }
+
+                renderArrivalBoard();
                 checkRoundCompletionConditions();
+            };
+            window.update._tfmRoundHooked = true;
+        }
+
+        // 3. Registrar llegadas de jugadores remotos y anclar en casita a los que ya llegaron
+        if (typeof window.upsertRemotePlayer === "function" && !window.upsertRemotePlayer._tfmRoundHooked) {
+            const origUpsert = window.upsertRemotePlayer;
+            window.upsertRemotePlayer = function tfmUpsertRemote(p) {
+                const res = origUpsert(p);
+                if (p && p.id && typeof goal !== "undefined") {
+                    const rid = String(p.id);
+                    const px = Number(p.x);
+                    const py = Number(p.y);
+                    const inGoalBox =
+                        Number.isFinite(px) &&
+                        Number.isFinite(py) &&
+                        px + 28 > goal.x - 8 &&
+                        px < goal.x + goal.width + 8 &&
+                        py + 28 > goal.y - 8 &&
+                        py < goal.y + goal.height + 8;
+
+                    if (inGoalBox && !arrivedIdsSet.has(rid)) {
+                        const rName = p.name || "Perrito";
+                        const curSec = Number((typeof roundTime !== "undefined" ? roundTime : 0).toFixed(2));
+                        const outcome = recordArrival(rid, rName, curSec);
+                        if (outcome.added && typeof appendSystemMessage === "function") {
+                            appendSystemMessage(
+                                outcome.isFirst
+                                    ? `🥇 ¡${rName} ganó el FIRST en ${curSec.toFixed(2)}s!`
+                                    : `🏠 ${rName} llegó en puesto #${outcome.position} (${curSec.toFixed(2)}s).`
+                            );
+                        }
+                        checkRoundCompletionConditions();
+                    }
+
+                    if (arrivedIdsSet.has(rid) && typeof remotePlayers !== "undefined" && remotePlayers.has(p.id)) {
+                        const remObj = remotePlayers.get(p.id);
+                        const anchor = getGoalAnchorCoords();
+                        if (remObj) {
+                            remObj.x = anchor.x;
+                            remObj.y = anchor.y;
+                            remObj.targetX = anchor.x;
+                            remObj.targetY = anchor.y;
+                            remObj.vx = 0;
+                            remObj.vy = 0;
+                            remObj.onGround = true;
+                            remObj.runSpeedFactor = 0;
+                            remObj.runCycle = 0;
+                        }
+                    }
+                }
+                return res;
+            };
+            window.upsertRemotePlayer._tfmRoundHooked = true;
+        }
+
+        // 4. Interceptar round_won para que solo el primer jugador reciba First y no corte la ronda antes de tiempo
+        if (typeof socket !== "undefined" && socket && !socket._tfmRoundHooked) {
+            const origOnMessage = socket.onmessage;
+            if (typeof origOnMessage === "function") {
+                socket.onmessage = function tfmSocketOnMessage(event) {
+                    let parsed = null;
+                    try {
+                        parsed = JSON.parse(event.data);
+                    } catch (_) { }
+
+                    if (parsed && parsed.type === "round_won") {
+                        const wId = String(parsed.winnerId || `winner_${parsed.winnerName || "player"}`);
+                        const wName = parsed.winnerName || "Perrito";
+                        const wTime = typeof parsed.winTime === "number" ? parsed.winTime : (typeof roundTime !== "undefined" ? roundTime : 0);
+
+                        if (firstClaimedThisRound && firstWinnerIdThisRound !== wId) {
+                            return;
+                        }
+
+                        recordArrival(wId, wName, wTime);
+
+                        if (!roundFinishedByCondition && (typeof roundTime === "undefined" || roundTime < MAX_ROUND_DURATION_SEC)) {
+                            const participants = getActiveRoomParticipantIds();
+                            if (arrivedIdsSet.size < participants.size) {
+                                const clonedEvent = new MessageEvent("message", {
+                                    data: JSON.stringify({ ...parsed, type: "round_first_recorded_only" })
+                                });
+                                return origOnMessage.call(this, clonedEvent);
+                            }
+                        }
+                    }
+
+                    return origOnMessage.call(this, event);
+                };
+                socket._tfmRoundHooked = true;
             }
-            renderArrivalBoard();
-            return res;
-        };
+        }
     }
 
-    const observer = new MutationObserver(() => {
-        renderArrivalBoard();
-    });
-
-    const startObserver = () => {
-        const authModal = document.getElementById("authModal");
-        if (authModal) {
-            observer.observe(authModal, { attributes: true, attributeFilter: ["class", "style"] });
-        }
-        renderArrivalBoard();
-    };
-
-    if (document.readyState === "loading") {
-        document.addEventListener("DOMContentLoaded", startObserver, { once: true });
-    } else {
-        startObserver();
-    }
-
-    setInterval(() => {
-        if (!isLoginModalVisible()) {
-            syncArrivalsFromPlayers();
-            checkRoundCompletionConditions();
-        }
-        renderArrivalBoard();
-    }, 250);
+    ensureArrivalBoardUi();
+    patchRoundFlow();
+    renderArrivalBoard();
 })();
