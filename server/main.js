@@ -540,7 +540,78 @@ let currentGuideId = null;
 let netStatus = "Conectando...";
 let socket = null;
 let pseudoFullscreenActive = false;
+function isFullscreenMode() {
+    return Boolean(document.fullscreenElement === canvasStage || pseudoFullscreenActive);
+}
 
+function syncFullscreenUi() {
+    ensureFullscreenStyles();
+    const active = isFullscreenMode();
+    document.body.classList.toggle("is-game-fullscreen", active);
+    if (canvasStage) {
+        canvasStage.classList.toggle("pseudo-fullscreen", pseudoFullscreenActive);
+    }
+    if (fullscreenIconExpand) {
+        fullscreenIconExpand.style.display = active ? "none" : "block";
+    }
+    if (fullscreenIconExit) {
+        fullscreenIconExit.style.display = active ? "block" : "none";
+    }
+    if (fullscreenBtn) {
+        const label = active ? "Salir de pantalla completa" : "Pantalla completa";
+        fullscreenBtn.title = label;
+        fullscreenBtn.setAttribute("aria-label", label);
+    }
+}
+
+async function enterGameFullscreen() {
+    if (!canvasStage) return;
+    try {
+        if (document.fullscreenElement !== canvasStage && canvasStage.requestFullscreen) {
+            await canvasStage.requestFullscreen();
+            pseudoFullscreenActive = false;
+        } else {
+            pseudoFullscreenActive = true;
+        }
+    } catch (_) {
+        pseudoFullscreenActive = true;
+    }
+    syncFullscreenUi();
+}
+
+async function exitGameFullscreen() {
+    pseudoFullscreenActive = false;
+    try {
+        if (document.fullscreenElement && document.exitFullscreen) {
+            await document.exitFullscreen();
+        }
+    } catch (_) { }
+    syncFullscreenUi();
+}
+
+function toggleGameFullscreen() {
+    if (isFullscreenMode()) {
+        exitGameFullscreen();
+    } else {
+        enterGameFullscreen();
+    }
+}
+
+if (fullscreenBtn) {
+    fullscreenBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        toggleGameFullscreen();
+    });
+}
+
+document.addEventListener("fullscreenchange", () => {
+    if (document.fullscreenElement !== canvasStage) {
+        pseudoFullscreenActive = false;
+    }
+    syncFullscreenUi();
+});
+
+syncFullscreenUi();
 let mapSyncChannel = null;
 try {
     if (typeof BroadcastChannel !== "undefined") {
