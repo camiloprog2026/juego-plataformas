@@ -5968,7 +5968,16 @@ function drawEditorPreviewOverlay() {
     }
     ctx.restore();
 }
-
+if (typeof window.drawDogThemedBackground !== "function") {
+    window.drawDogThemedBackground = function fallbackDogBackground(targetCtx, targetCanvas) {
+        if (!targetCtx || !targetCanvas) return;
+        const grad = targetCtx.createLinearGradient(0, 0, 0, targetCanvas.height);
+        grad.addColorStop(0, "#1d4ed8");
+        grad.addColorStop(1, "#bae6fd");
+        targetCtx.fillStyle = grad;
+        targetCtx.fillRect(0, 0, targetCanvas.width, targetCanvas.height);
+    };
+}
 function draw() {
     if (!ctx || !canvas) return;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
