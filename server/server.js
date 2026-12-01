@@ -1534,6 +1534,19 @@ wss.on("connection", (ws) => {
                 }
             }
 
+            room.mapIndex = nextMapIndex;
+            room.roundStartTime = Date.now();
+            room.roundClaimed = false;
+            room.roundWinnerId = null;
+            room.planks = [];
+
+            for (const rc of getRoomClients(room.name)) {
+                rc.state.hasGem = false;
+                rc.state.x = 110;
+                rc.state.y = 340;
+                rc.state.isClimbing = false;
+            }
+
             broadcastToRoom(room.name, {
                 type: "round_won",
                 winnerId: client.id,
@@ -1545,13 +1558,6 @@ wss.on("connection", (ws) => {
                 account: winnerAccountPublic,
                 leaderboard: getLeaderboardData()
             });
-
-            if (room.nextRoundTimer) {
-                clearTimeout(room.nextRoundTimer);
-            }
-            room.nextRoundTimer = setTimeout(() => {
-                advanceRoomRound(room, "round_won_auto");
-            }, 4000);
         } else if (msg.type === "round_complete") {
             const room = getOrCreateRoom(client.room);
             const elapsedSinceStart = (Date.now() - room.roundStartTime) / 1000;

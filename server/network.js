@@ -234,6 +234,8 @@ try {
             appendChatMessage(msg.senderName, msg.senderColor, msg.text);
             setPlayerBubble(msg.senderId, msg.text, 4);
         } else if (msg.type === "round_won") {
+            const winTimeNum = Number(msg.winTime);
+
             if (loggedInAccount) {
                 if (msg.account && msg.winnerId === mySocketId) {
                     profile.firsts = Number(msg.account.firsts) || 0;
@@ -258,12 +260,12 @@ try {
                     if (winnerRemote.hasAccount) {
                         winnerRemote.rounds = (Number(winnerRemote.rounds) || 0) + 1;
                         if (
-                            typeof msg.winTime === "number" &&
+                            Number.isFinite(winTimeNum) &&
                             (winnerRemote.bestTime === null ||
                                 typeof winnerRemote.bestTime !== "number" ||
-                                msg.winTime < winnerRemote.bestTime)
+                                winTimeNum < winnerRemote.bestTime)
                         ) {
-                            winnerRemote.bestTime = msg.winTime;
+                            winnerRemote.bestTime = winTimeNum;
                         }
                     }
                 }
@@ -276,22 +278,36 @@ try {
             appendSystemMessage(`¡${msg.winnerName} llegó a la casita y ganó el First en ${msg.winTime}s!`);
 
             const rotation = getActiveRotationMaps(currentRoom);
-            let nextIdx;
-            if (typeof msg.nextMapIndex === "number" && msg.nextMapIndex >= MAPS.length) {
-                nextIdx = ((msg.nextMapIndex % rotation.length) + rotation.length) % rotation.length;
-            } else {
-                nextIdx = (((currentMapIndex + 1) % rotation.length) + rotation.length) % rotation.length;
-            }
+            const nextIdx =
+                typeof msg.nextMapIndex === "number" && Number.isFinite(msg.nextMapIndex)
+                    ? ((msg.nextMapIndex % rotation.length) + rotation.length) % rotation.length
+                    : (((currentMapIndex + 1) % rotation.length) + rotation.length) % rotation.length;
+
             const nextMapObj = rotation[nextIdx] || rotation[0];
             const nextName = nextMapObj ? nextMapObj.name : "Siguiente Mapa";
             loadMap(
                 nextIdx,
                 `¡FIRST de ${msg.winnerName} (${msg.winTime}s)! Siguiente: ${nextName}`
             );
+            sendPlayerState();
             renderRoster();
             if (document.getElementById("clanModal")?.classList.contains("open")) {
                 renderClanModal();
             }
+        } else if (msg.type === "round_advanced") {
+            if (msg.nextGuideId !== undefined) {
+                currentGuideId = msg.nextGuideId;
+            }
+            const rotation = getActiveRotationMaps(currentRoom);
+            const nextIdx =
+                typeof msg.mapIndex === "number" && Number.isFinite(msg.mapIndex)
+                    ? ((msg.mapIndex % rotation.length) + rotation.length) % rotation.length
+                    : (((currentMapIndex + 1) % rotation.length) + rotation.length) % rotation.length;
+            const nextMapObj = rotation[nextIdx] || rotation[0];
+            const nextName = nextMapObj ? nextMapObj.name : "Siguiente Mapa";
+            loadMap(nextIdx, `${msg.reason || "Nueva ronda"} — ${nextName}`);
+            sendPlayerState();
+            renderRoster();
         }
     };
 } catch (_) {
