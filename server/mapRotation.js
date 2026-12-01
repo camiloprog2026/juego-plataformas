@@ -45,6 +45,9 @@ function applyWorldData(mapData, customMessage = null) {
 
     for (const remote of remotePlayers.values()) {
         remote.hasGem = false;
+        remote.isClimbing = false;
+        remote.vx = 0;
+        remote.vy = 0;
         remote.x = activeSpawnPoint.x;
         remote.y = activeSpawnPoint.y;
         remote.targetX = activeSpawnPoint.x;

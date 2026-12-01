@@ -28,6 +28,14 @@ function sendPlayerState() {
     );
 }
 
+function syncApprovedMapsFromMessage(msg) {
+    if (Array.isArray(msg.approvedCustomMaps)) {
+        approvedCustomMaps = msg.approvedCustomMaps;
+        if (typeof saveCustomMapsCache === "function") saveCustomMapsCache();
+        if (typeof refreshApprovedMapSelector === "function") refreshApprovedMapSelector();
+    }
+}
+
 try {
     const wsProtocol = window.location.protocol === "https:" ? "wss:" : "ws:";
     const wsUrl = `${wsProtocol}//${window.location.host}`;
@@ -78,12 +86,6 @@ try {
             return;
         }
 
-        if (Array.isArray(msg.approvedCustomMaps)) {
-            approvedCustomMaps = msg.approvedCustomMaps;
-            saveCustomMapsCache();
-            refreshApprovedMapSelector();
-        }
-
         if (Array.isArray(msg.pendingCustomMaps)) {
             pendingMapsQueue = isCamiloAdmin() ? msg.pendingCustomMaps : [];
             saveCustomMapsCache();
@@ -91,6 +93,7 @@ try {
         }
 
         if (msg.type === "custom_map_status") {
+            syncApprovedMapsFromMessage(msg);
             updateStudioStatus(msg.message || "Estado de mapa actualizado.");
             if (msg.systemMessage) appendSystemMessage(msg.systemMessage);
             return;
@@ -127,6 +130,7 @@ try {
         }
 
         if (msg.type === "auth_result") {
+            syncApprovedMapsFromMessage(msg);
             if (!msg.ok) {
                 if (authError) authError.textContent = msg.error || "No se pudo autenticar.";
                 return;
@@ -145,6 +149,7 @@ try {
         }
 
         if (msg.type === "welcome") {
+            syncApprovedMapsFromMessage(msg);
             mySocketId = msg.id;
             player.id = mySocketId;
             if (!loggedInAccount) {
@@ -190,7 +195,7 @@ try {
             }
         } else if (msg.type === "plank_placed") {
             if (msg.plank) {
-                addGuidePlankToWorld(msg.plank);
+                addGuidePlankToWorld(plank);
             }
         } else if (msg.type === "player_joined") {
             if (msg.player && msg.player.id !== mySocketId) {
@@ -234,6 +239,7 @@ try {
             appendChatMessage(msg.senderName, msg.senderColor, msg.text);
             setPlayerBubble(msg.senderId, msg.text, 4);
         } else if (msg.type === "round_won") {
+            syncApprovedMapsFromMessage(msg);
             const winTimeNum = Number(msg.winTime);
 
             if (loggedInAccount) {
@@ -275,6 +281,10 @@ try {
                 currentGuideId = msg.nextGuideId;
             }
 
+            player.hasGem = false;
+            claimedThisRound = false;
+            breadCollectedThisRound = false;
+
             appendSystemMessage(`¡${msg.winnerName} llegó a la casita y ganó el First en ${msg.winTime}s!`);
 
             const rotation = getActiveRotationMaps(currentRoom);
@@ -295,9 +305,15 @@ try {
                 renderClanModal();
             }
         } else if (msg.type === "round_advanced") {
+            syncApprovedMapsFromMessage(msg);
             if (msg.nextGuideId !== undefined) {
                 currentGuideId = msg.nextGuideId;
             }
+
+            player.hasGem = false;
+            claimedThisRound = false;
+            breadCollectedThisRound = false;
+
             const rotation = getActiveRotationMaps(currentRoom);
             const nextIdx =
                 typeof msg.mapIndex === "number" && Number.isFinite(msg.mapIndex)
