@@ -195,7 +195,7 @@ try {
             }
         } else if (msg.type === "plank_placed") {
             if (msg.plank) {
-                addGuidePlankToWorld(plank);
+                addGuidePlankToWorld(msg.plank);
             }
         } else if (msg.type === "player_joined") {
             if (msg.player && msg.player.id !== mySocketId) {
@@ -281,11 +281,22 @@ try {
                 currentGuideId = msg.nextGuideId;
             }
 
+            for (const remote of remotePlayers.values()) {
+                remote.hasGem = false;
+                remote.isClimbing = false;
+                remote.vx = 0;
+                remote.vy = 0;
+            }
+
             player.hasGem = false;
             claimedThisRound = false;
             breadCollectedThisRound = false;
 
-            appendSystemMessage(`¡${msg.winnerName} llegó a la casita y ganó el First en ${msg.winTime}s!`);
+            if (typeof window.recordTfmArrival === "function") {
+                window.recordTfmArrival(msg.winnerId, msg.winnerName, winTimeNum, true);
+            }
+
+            appendSystemMessage(`🥇 ¡${msg.winnerName} llegó a la casita y ganó el First en ${msg.winTime}s!`);
 
             const rotation = getActiveRotationMaps(currentRoom);
             const nextIdx =
@@ -308,6 +319,13 @@ try {
             syncApprovedMapsFromMessage(msg);
             if (msg.nextGuideId !== undefined) {
                 currentGuideId = msg.nextGuideId;
+            }
+
+            for (const remote of remotePlayers.values()) {
+                remote.hasGem = false;
+                remote.isClimbing = false;
+                remote.vx = 0;
+                remote.vy = 0;
             }
 
             player.hasGem = false;

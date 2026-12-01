@@ -43,7 +43,9 @@ window.addEventListener("keydown", (e) => {
     if (key === "f" && !e.repeat) {
         toggleGameFullscreen();
     }
-    if (key === "r" && !editorActive) loadMap(currentMapIndex);
+    if (key === "r" && !editorActive) {
+        respawnPlayer("Reiniciaste al inicio del mapa.");
+    }
 });
 
 window.addEventListener("keyup", (e) => {
@@ -399,16 +401,27 @@ function updateRunnerAnimation(runner, dt, moveSpeedPxPerSec) {
 let lastTime = performance.now();
 
 function update(dt) {
-    if (roundGraceTimer <= 0 && !claimedThisRound && player.hasGem && overlaps(player, goal)) {
-    }
     if (anyModalOpen() || editorActive) return;
 
     roundTime += dt;
+    if (typeof roundGraceTimer === "number" && roundGraceTimer > 0) {
+        roundGraceTimer = Math.max(0, roundGraceTimer - dt);
+    }
 
     if (currentMode.roundLimit !== null && roundTime >= currentMode.roundLimit && !claimedThisRound) {
         claimedThisRound = true;
         appendSystemMessage(`⏱️ ¡Tiempo agotado en modo ${currentMode.label}! Siguiente mapa.`);
-        loadMap(currentMapIndex + 1);
+        if (socket && socket.readyState === WebSocket.OPEN) {
+            socket.send(
+                JSON.stringify({
+                    type: "round_complete",
+                    expectedMapIndex: currentMapIndex,
+                    reason: `Tiempo agotado (${currentMode.roundLimit}s)`
+                })
+            );
+        } else {
+            loadMap(currentMapIndex + 1);
+        }
         return;
     }
 
@@ -503,8 +516,10 @@ function update(dt) {
         }
     }
 
-    if (!claimedThisRound && player.hasGem && overlaps(player, goal)) {
+    const graceReady = typeof roundGraceTimer !== "number" || roundGraceTimer <= 0;
+    if (graceReady && !claimedThisRound && player.hasGem && overlaps(player, goal)) {
         claimedThisRound = true;
+        player.hasGem = false;
         spawnParticles(
             goal.x + goal.width / 2,
             goal.y + goal.height / 2,
