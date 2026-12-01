@@ -293,6 +293,7 @@ function getOrCreateRoom(roomName) {
             roundAdvancing: false,
             nextRoundTimer: null,
             guideId: null,
+            guideCursor: -1,
             planks: []
         });
     }
@@ -318,10 +319,15 @@ function ensureRoomGuide(room) {
         return null;
     }
 
-    const currentValid = roomClients.some((c) => c.id === room.guideId);
-    if (!currentValid) {
-        room.guideId = roomClients[0].id;
+    const currentIndex = roomClients.findIndex((c) => c.id === room.guideId);
+    if (currentIndex === -1) {
+        const nextIndex = (((room.guideCursor + 1) % roomClients.length) + roomClients.length) % roomClients.length;
+        room.guideCursor = nextIndex;
+        room.guideId = roomClients[nextIndex].id;
+    } else {
+        room.guideCursor = currentIndex;
     }
+
     return room.guideId;
 }
 
@@ -331,12 +337,16 @@ function rotateRoomGuide(room) {
 
     if (mode.id !== "guia" || roomClients.length === 0) {
         room.guideId = null;
+        room.guideCursor = -1;
         return null;
     }
 
-    const idx = roomClients.findIndex((c) => c.id === room.guideId);
-    const nextIdx = idx >= 0 ? (idx + 1) % roomClients.length : 0;
-    room.guideId = roomClients[nextIdx].id;
+    const currentIndex = roomClients.findIndex((c) => c.id === room.guideId);
+    const baseIndex = currentIndex >= 0 ? currentIndex : room.guideCursor;
+    const nextIndex = (((baseIndex + 1) % roomClients.length) + roomClients.length) % roomClients.length;
+
+    room.guideCursor = nextIndex;
+    room.guideId = roomClients[nextIndex].id;
     return room.guideId;
 }
 
@@ -1486,6 +1496,7 @@ wss.on("connection", (ws) => {
             const winnerName = client.accountUsername || client.state.name;
             const rotCount = Math.max(1, getRoomRotationCount(room.name));
             const nextMapIndex = (room.mapIndex + 1) % rotCount;
+            const nextGuideId = rotateRoomGuide(room);
 
             let winnerAccountPublic = null;
             const foundWinner = client.accountUsername ? findAccountByUsername(client.accountUsername) : null;
@@ -1529,7 +1540,7 @@ wss.on("connection", (ws) => {
                 winnerName,
                 winTime,
                 nextMapIndex,
-                nextGuideId: room.guideId || null,
+                nextGuideId,
                 approvedCustomMaps: approvedMapsDb,
                 account: winnerAccountPublic,
                 leaderboard: getLeaderboardData()
