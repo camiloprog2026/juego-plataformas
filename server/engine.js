@@ -399,6 +399,8 @@ function updateRunnerAnimation(runner, dt, moveSpeedPxPerSec) {
 let lastTime = performance.now();
 
 function update(dt) {
+    if (roundGraceTimer <= 0 && !claimedThisRound && player.hasGem && overlaps(player, goal)) {
+    }
     if (anyModalOpen() || editorActive) return;
 
     roundTime += dt;

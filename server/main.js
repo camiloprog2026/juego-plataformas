@@ -1508,6 +1508,7 @@ function renderRoster() {
 }
 
 let roundTime = 0;
+let roundGraceTimer = 0;
 let roundDeaths = 0;
 let statusMessage = "";
 let claimedThisRound = false;

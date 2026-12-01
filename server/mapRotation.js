@@ -55,6 +55,7 @@ function applyWorldData(mapData, customMessage = null) {
     breadCollectedThisRound = false;
     roundDeaths = 0;
     roundTime = 0;
+    roundGraceTimer = 1.2;
     updateMovingPlatforms();
 
     if (customMessage) {

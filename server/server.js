@@ -1480,11 +1480,12 @@ wss.on("connection", (ws) => {
             });
         } else if (msg.type === "claim_first") {
             const room = getOrCreateRoom(client.room);
-            if (room.roundClaimed) {
-                console.log("[WS claim_first ignorado: ronda ya reclamada]", {
+            if (room.roundClaimed || (Date.now() - room.roundStartTime) < 1200) {
+                console.log("[WS claim_first ignorado: ronda ya reclamada o en periodo de gracia]", {
                     room: room.name,
                     sender: client.id,
-                    winnerId: room.roundWinnerId
+                    winnerId: room.roundWinnerId,
+                    elapsedMs: Date.now() - room.roundStartTime
                 });
                 return;
             }
