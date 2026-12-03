@@ -1,16 +1,23 @@
-// --- Contador regresivo 5..4..3..2..1 con bloqueo de movimiento y soporte en pantalla completa ---
+// --- Contador regresivo 5..4..3..2..1 en tiempo real (funciona en multi-ventana y pantalla completa) ---
 (function () {
     const COUNTDOWN_FROM_SEC = 5;
 
-    let countdownRemaining = 0;
+    let countdownEndTimeMs = 0;
     let lastShownInt = null;
     let pulseTimer = 0;
+    let lastTickPerfMs = performance.now();
+    let announceStartPending = false;
 
     function isLoginModalVisible() {
         const authModal = document.getElementById("authModal");
         if (!authModal) return false;
         const style = window.getComputedStyle(authModal);
         return authModal.classList.contains("open") && style.display !== "none" && style.visibility !== "hidden";
+    }
+
+    function getRemainingSec(nowPerfMs = performance.now()) {
+        if (!countdownEndTimeMs || nowPerfMs >= countdownEndTimeMs) return 0;
+        return (countdownEndTimeMs - nowPerfMs) / 1000;
     }
 
     function getCountdownHostContainer() {
@@ -148,7 +155,14 @@
         }
     }
 
-    function updateCountdownVisual(currentInt) {
+    function hideCountdownOverlay() {
+        const overlay = document.getElementById("tfmRoundCountdownOverlay");
+        if (overlay) {
+            overlay.classList.remove("is-active");
+        }
+    }
+
+    function updateCountdownVisual(remainingSec) {
         ensureCountdownUi();
         const overlay = document.getElementById("tfmRoundCountdownOverlay");
         const card = document.getElementById("tfmRoundCountdownCard");
@@ -157,11 +171,12 @@
 
         if (!overlay || !card || !titleEl || !numEl) return;
 
-        if (isLoginModalVisible() || countdownRemaining <= 0) {
-            overlay.classList.remove("is-active");
+        if (isLoginModalVisible() || remainingSec <= 0) {
+            hideCountdownOverlay();
             return;
         }
 
+        const currentInt = Math.max(1, Math.ceil(remainingSec));
         const dots = ".".repeat(Math.max(1, 6 - currentInt));
         titleEl.textContent = `La partida empieza en ${currentInt}${dots}`;
         numEl.textContent = String(currentInt);
@@ -177,14 +192,59 @@
     }
 
     function startRoundCountdown(seconds = COUNTDOWN_FROM_SEC) {
-        countdownRemaining = Math.max(1, Number(seconds) || COUNTDOWN_FROM_SEC);
+        const safeSec = Math.max(1, Number(seconds) || COUNTDOWN_FROM_SEC);
+        const nowPerf = performance.now();
+        countdownEndTimeMs = nowPerf + safeSec * 1000;
         lastShownInt = null;
+        announceStartPending = true;
+
         if (typeof roundGraceTimer !== "undefined") {
-            roundGraceTimer = Math.max(Number(roundGraceTimer) || 0, countdownRemaining);
+            roundGraceTimer = Math.max(Number(roundGraceTimer) || 0, safeSec);
         }
         freezePlayerDuringCountdown();
-        const initialInt = Math.max(1, Math.ceil(countdownRemaining));
-        updateCountdownVisual(initialInt);
+        updateCountdownVisual(safeSec);
+    }
+
+    function tickCountdownClock() {
+        const nowPerf = performance.now();
+        const elapsedDeltaSec = Math.min(0.25, Math.max(0, (nowPerf - lastTickPerfMs) / 1000));
+        lastTickPerfMs = nowPerf;
+
+        mountCountdownIntoHost();
+        const remSec = getRemainingSec(nowPerf);
+
+        if (remSec > 0) {
+            if (typeof roundGraceTimer !== "undefined") {
+                roundGraceTimer = Math.max(Number(roundGraceTimer) || 0, remSec);
+            }
+            if (typeof roundTime !== "undefined") {
+                roundTime = 0;
+            }
+            updateCountdownVisual(remSec);
+            freezePlayerDuringCountdown();
+            return true;
+        }
+
+        hideCountdownOverlay();
+        if (announceStartPending) {
+            announceStartPending = false;
+            if (typeof roundGraceTimer !== "undefined") {
+                roundGraceTimer = 0;
+            }
+            if (typeof appendSystemMessage === "function") {
+                appendSystemMessage("🚀 ¡La partida ha comenzado! ¡A por el First!");
+            }
+        }
+
+        if (pulseTimer > 0) {
+            pulseTimer = Math.max(0, pulseTimer - elapsedDeltaSec);
+            if (pulseTimer <= 0) {
+                const card = document.getElementById("tfmRoundCountdownCard");
+                if (card) card.classList.remove("is-pop");
+            }
+        }
+
+        return false;
     }
 
     function hookCountdownIntoGame() {
@@ -201,41 +261,10 @@
         if (typeof window.update === "function" && !window.update._tfmCountdownHooked) {
             const origUpdate = window.update;
             window.update = function tfmCountdownUpdate(dt) {
-                const safeDt = Math.min(0.1, Math.max(0, Number(dt) || 0));
-                mountCountdownIntoHost();
-
-                if (countdownRemaining > 0) {
-                    countdownRemaining = Math.max(0, countdownRemaining - safeDt);
-                    if (typeof roundGraceTimer !== "undefined" && countdownRemaining > 0) {
-                        roundGraceTimer = Math.max(Number(roundGraceTimer) || 0, countdownRemaining);
-                    }
-
-                    const displayInt = Math.max(1, Math.ceil(countdownRemaining));
-                    updateCountdownVisual(displayInt);
-                    freezePlayerDuringCountdown();
-
-                    if (typeof roundTime !== "undefined") {
-                        roundTime = 0;
-                    }
-
-                    if (countdownRemaining <= 0) {
-                        const overlay = document.getElementById("tfmRoundCountdownOverlay");
-                        if (overlay) overlay.classList.remove("is-active");
-                        if (typeof appendSystemMessage === "function") {
-                            appendSystemMessage("🚀 ¡La partida ha comenzado! ¡A por el First!");
-                        }
-                    }
+                const isLocked = tickCountdownClock();
+                if (isLocked) {
                     return;
                 }
-
-                if (pulseTimer > 0) {
-                    pulseTimer = Math.max(0, pulseTimer - safeDt);
-                    if (pulseTimer <= 0) {
-                        const card = document.getElementById("tfmRoundCountdownCard");
-                        if (card) card.classList.remove("is-pop");
-                    }
-                }
-
                 return origUpdate(dt);
             };
             window.update._tfmCountdownHooked = true;
@@ -244,9 +273,11 @@
 
     document.addEventListener("fullscreenchange", mountCountdownIntoHost);
     document.addEventListener("webkitfullscreenchange", mountCountdownIntoHost);
+    document.addEventListener("visibilitychange", tickCountdownClock);
 
     window.startRoundCountdown = startRoundCountdown;
     ensureCountdownUi();
     hookCountdownIntoGame();
     setTimeout(hookCountdownIntoGame, 250);
+    setInterval(tickCountdownClock, 150);
 })();
