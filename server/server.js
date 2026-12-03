@@ -13,6 +13,7 @@ const APPROVED_MAPS_FILE = path.join(__dirname, "approved_maps.json");
 const PENDING_MAPS_FILE = path.join(__dirname, "pending_maps.json");
 const ADMIN_USERNAME = "camilo";
 const CLAN_CREATE_COST_BREADS = 5;
+const STANDARD_ROUND_DURATION_SEC = 60;
 
 const GEM_PACKAGES = {
     pkg_10: { id: "pkg_10", gems: 10, cop: 2000 },
@@ -271,9 +272,9 @@ function resolveRoomMode(roomName) {
         return { id: "sprint", roundLimit: 25 };
     }
     if (normalized.includes("guia") || normalized.includes("chaman") || normalized === "sala-3") {
-        return { id: "guia", roundLimit: 45 };
+        return { id: "guia", roundLimit: STANDARD_ROUND_DURATION_SEC };
     }
-    return { id: "clasico", roundLimit: null };
+    return { id: "clasico", roundLimit: STANDARD_ROUND_DURATION_SEC };
 }
 
 function getOrCreateRoom(roomName) {
@@ -290,6 +291,7 @@ function getOrCreateRoom(roomName) {
             roundStartTime: Date.now(),
             roundClaimed: false,
             roundWinnerId: null,
+            roundArrivals: [],
             roundAdvancing: false,
             nextRoundTimer: null,
             guideId: null,
@@ -420,6 +422,28 @@ function syncAllClientsClanState() {
     }
 }
 
+function resetRoomForNextRound(room, nextMapIndex) {
+    const rotCount = Math.max(1, getRoomRotationCount(room.name));
+    const safeNext = (((nextMapIndex % rotCount) + rotCount) % rotCount);
+    const nextGuideId = rotateRoomGuide(room);
+
+    room.mapIndex = safeNext;
+    room.roundStartTime = Date.now();
+    room.roundClaimed = false;
+    room.roundWinnerId = null;
+    room.roundArrivals = [];
+    room.planks = [];
+
+    for (const rc of getRoomClients(room.name)) {
+        rc.state.hasGem = false;
+        rc.state.x = 110;
+        rc.state.y = 340;
+        rc.state.isClimbing = false;
+    }
+
+    return { nextMapIndex: safeNext, nextGuideId };
+}
+
 function advanceRoomRound(room, reason = "round_complete") {
     if (!room || room.roundAdvancing) return;
     room.roundAdvancing = true;
@@ -429,27 +453,15 @@ function advanceRoomRound(room, reason = "round_complete") {
         room.nextRoundTimer = null;
     }
 
-    const rotCount = Math.max(1, getRoomRotationCount(room.name));
-    room.mapIndex = (room.mapIndex + 1) % rotCount;
-    room.roundStartTime = Date.now();
-    room.roundClaimed = false;
-    room.roundWinnerId = null;
-    room.planks = [];
-
-    const nextGuideId = rotateRoomGuide(room);
-    for (const rc of getRoomClients(room.name)) {
-        rc.state.hasGem = false;
-        rc.state.x = 110;
-        rc.state.y = 340;
-        rc.state.isClimbing = false;
-    }
+    const { nextMapIndex, nextGuideId } = resetRoomForNextRound(room, room.mapIndex + 1);
 
     broadcastToRoom(room.name, {
         type: "round_advanced",
         reason,
-        mapIndex: room.mapIndex,
+        mapIndex: nextMapIndex,
         roundElapsed: 0,
         nextGuideId,
+        arrivals: [],
         approvedCustomMaps: approvedMapsDb,
         leaderboard: getLeaderboardData()
     });
@@ -509,6 +521,7 @@ function joinClientToRoom(client, targetRoomName) {
                 guideId: activeGuideId,
                 planks: nextRoom.planks,
                 players: playersInRoom,
+                arrivals: nextRoom.roundArrivals,
                 approvedCustomMaps: approvedMapsDb,
                 clans: clansDb,
                 leaderboard: getLeaderboardData()
@@ -535,10 +548,11 @@ setInterval(() => {
 
         const mode = resolveRoomMode(room.name);
         const roomClients = getRoomClients(room.name);
-        if (mode.roundLimit !== null && roomClients.length > 0 && !room.roundAdvancing) {
+        const limitSec = mode.roundLimit !== null ? mode.roundLimit : STANDARD_ROUND_DURATION_SEC;
+        if (roomClients.length > 0 && !room.roundAdvancing) {
             const elapsed = (now - room.roundStartTime) / 1000;
-            if (elapsed >= mode.roundLimit) {
-                advanceRoomRound(room, `Tiempo agotado (${mode.roundLimit}s)`);
+            if (elapsed >= limitSec) {
+                advanceRoomRound(room, `Tiempo agotado (${limitSec}s)`);
             }
         }
     }
@@ -1478,6 +1492,59 @@ wss.on("connection", (ws) => {
                 senderColor: client.state.color,
                 text: cleanText
             });
+        } else if (msg.type === "player_arrived") {
+            const room = getOrCreateRoom(client.room);
+            if (room.roundAdvancing) return;
+
+            const already = room.roundArrivals.some((a) => a.id === client.id);
+            if (!already) {
+                const elapsedSec = Math.max(0.01, Number(((Date.now() - room.roundStartTime) / 1000).toFixed(2)));
+                const arrivalEntry = {
+                    id: client.id,
+                    name: client.accountUsername || client.state.name,
+                    elapsed: elapsedSec,
+                    isFirst: false,
+                    position: room.roundArrivals.length + 1
+                };
+                room.roundArrivals.push(arrivalEntry);
+
+                if (client.accountUsername) {
+                    const foundOther = findAccountByUsername(client.accountUsername);
+                    if (foundOther && foundOther.acc) {
+                        foundOther.acc.rounds = (Number(foundOther.acc.rounds) || 0) + 1;
+                        await persistAccount(foundOther.key);
+                    }
+                }
+
+                const activeClients = getRoomClients(room.name);
+                const allArrivedNow = activeClients.length > 0 && room.roundArrivals.length >= activeClients.length;
+
+                if (allArrivedNow) {
+                    room.roundAdvancing = true;
+                    const { nextMapIndex, nextGuideId } = resetRoomForNextRound(room, room.mapIndex + 1);
+                    broadcastToRoom(room.name, {
+                        type: "player_arrived",
+                        arrival: arrivalEntry,
+                        arrivals: [],
+                        advanceRound: true,
+                        reason: "🏁 ¡Todos los jugadores llegaron a la casita!",
+                        nextMapIndex,
+                        nextGuideId,
+                        approvedCustomMaps: approvedMapsDb,
+                        leaderboard: getLeaderboardData()
+                    });
+                    setTimeout(() => {
+                        room.roundAdvancing = false;
+                    }, 800);
+                } else {
+                    broadcastToRoom(room.name, {
+                        type: "player_arrived",
+                        arrival: arrivalEntry,
+                        arrivals: room.roundArrivals,
+                        advanceRound: false
+                    });
+                }
+            }
         } else if (msg.type === "claim_first") {
             const room = getOrCreateRoom(client.room);
             if (room.roundClaimed || (Date.now() - room.roundStartTime) < 1200) {
@@ -1495,9 +1562,19 @@ wss.on("connection", (ws) => {
             const winTimeNum = Math.max(0.01, Number(((Date.now() - room.roundStartTime) / 1000).toFixed(2)));
             const winTime = winTimeNum.toFixed(2);
             const winnerName = client.accountUsername || client.state.name;
-            const rotCount = Math.max(1, getRoomRotationCount(room.name));
-            const nextMapIndex = (room.mapIndex + 1) % rotCount;
-            const nextGuideId = rotateRoomGuide(room);
+
+            room.roundArrivals = room.roundArrivals.filter((a) => a.id !== client.id);
+            room.roundArrivals.unshift({
+                id: client.id,
+                name: winnerName,
+                elapsed: winTimeNum,
+                isFirst: true,
+                position: 1
+            });
+            room.roundArrivals.forEach((item, idx) => {
+                item.position = idx + 1;
+                item.isFirst = idx === 0 && item.id === client.id;
+            });
 
             let winnerAccountPublic = null;
             const foundWinner = client.accountUsername ? findAccountByUsername(client.accountUsername) : null;
@@ -1525,40 +1602,43 @@ wss.on("connection", (ws) => {
                 });
             }
 
-            for (const other of getRoomClients(room.name)) {
-                if (other.id !== client.id && other.accountUsername) {
-                    const foundOther = findAccountByUsername(other.accountUsername);
-                    if (foundOther && foundOther.acc) {
-                        foundOther.acc.rounds = (Number(foundOther.acc.rounds) || 0) + 1;
-                        await persistAccount(foundOther.key);
-                    }
-                }
+            const activeClients = getRoomClients(room.name);
+            const allArrivedNow = activeClients.length > 0 && room.roundArrivals.length >= activeClients.length;
+
+            if (allArrivedNow) {
+                room.roundAdvancing = true;
+                const { nextMapIndex, nextGuideId } = resetRoomForNextRound(room, room.mapIndex + 1);
+
+                broadcastToRoom(room.name, {
+                    type: "round_won",
+                    advanceRound: true,
+                    winnerId: client.id,
+                    winnerName,
+                    winTime,
+                    nextMapIndex,
+                    nextGuideId,
+                    arrivals: [],
+                    approvedCustomMaps: approvedMapsDb,
+                    account: winnerAccountPublic,
+                    leaderboard: getLeaderboardData()
+                });
+
+                setTimeout(() => {
+                    room.roundAdvancing = false;
+                }, 800);
+            } else {
+                broadcastToRoom(room.name, {
+                    type: "round_won",
+                    advanceRound: false,
+                    winnerId: client.id,
+                    winnerName,
+                    winTime,
+                    arrivals: room.roundArrivals,
+                    approvedCustomMaps: approvedMapsDb,
+                    account: winnerAccountPublic,
+                    leaderboard: getLeaderboardData()
+                });
             }
-
-            room.mapIndex = nextMapIndex;
-            room.roundStartTime = Date.now();
-            room.roundClaimed = false;
-            room.roundWinnerId = null;
-            room.planks = [];
-
-            for (const rc of getRoomClients(room.name)) {
-                rc.state.hasGem = false;
-                rc.state.x = 110;
-                rc.state.y = 340;
-                rc.state.isClimbing = false;
-            }
-
-            broadcastToRoom(room.name, {
-                type: "round_won",
-                winnerId: client.id,
-                winnerName,
-                winTime,
-                nextMapIndex,
-                nextGuideId,
-                approvedCustomMaps: approvedMapsDb,
-                account: winnerAccountPublic,
-                leaderboard: getLeaderboardData()
-            });
         } else if (msg.type === "round_complete") {
             const room = getOrCreateRoom(client.room);
             const elapsedSinceStart = (Date.now() - room.roundStartTime) / 1000;
@@ -1580,9 +1660,24 @@ wss.on("connection", (ws) => {
 
         const roomObj = rooms.get(leftRoomName);
         if (roomObj) {
+            roomObj.roundArrivals = (roomObj.roundArrivals || []).filter((a) => a.id !== id);
+            roomObj.roundArrivals.forEach((item, idx) => {
+                item.position = idx + 1;
+                item.isFirst = idx === 0 && item.id === roomObj.roundWinnerId;
+            });
+
             const nextGuide = ensureRoomGuide(roomObj);
             if (nextGuide) {
                 broadcastToRoom(leftRoomName, { type: "guide_assigned", guideId: nextGuide });
+            }
+
+            const remainingClients = getRoomClients(leftRoomName);
+            if (
+                remainingClients.length > 0 &&
+                !roomObj.roundAdvancing &&
+                roomObj.roundArrivals.length >= remainingClients.length
+            ) {
+                advanceRoomRound(roomObj, "🏁 ¡Todos los jugadores restantes llegaron a la casita!");
             }
         }
     });

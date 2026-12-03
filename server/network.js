@@ -36,6 +36,21 @@ function syncApprovedMapsFromMessage(msg) {
     }
 }
 
+function resetLocalRoundFlags() {
+    player.hasGem = false;
+    claimedThisRound = false;
+    breadCollectedThisRound = false;
+    if (typeof arrivedThisRound !== "undefined") {
+        arrivedThisRound = false;
+    }
+    for (const remote of remotePlayers.values()) {
+        remote.hasGem = false;
+        remote.isClimbing = false;
+        remote.vx = 0;
+        remote.vy = 0;
+    }
+}
+
 try {
     const wsProtocol = window.location.protocol === "https:" ? "wss:" : "ws:";
     const wsUrl = `${wsProtocol}//${window.location.host}`;
@@ -178,6 +193,9 @@ try {
 
             roundTime = Number(msg.roundElapsed) || 0;
             updateMovingPlatforms();
+            if (typeof window.setTfmArrivals === "function") {
+                window.setTfmArrivals(Array.isArray(msg.arrivals) ? msg.arrivals : []);
+            }
             renderRoster();
 
             if (isLocalPlayerGuide()) {
@@ -238,6 +256,37 @@ try {
         } else if (msg.type === "chat") {
             appendChatMessage(msg.senderName, msg.senderColor, msg.text);
             setPlayerBubble(msg.senderId, msg.text, 4);
+        } else if (msg.type === "player_arrived") {
+            if (Array.isArray(msg.arrivals) && typeof window.setTfmArrivals === "function") {
+                window.setTfmArrivals(msg.arrivals);
+            }
+            if (msg.arrival) {
+                appendSystemMessage(
+                    `🏠 ${msg.arrival.name} llegó en puesto #${msg.arrival.position} (+${Number(msg.arrival.elapsed || 0).toFixed(2)}s).`
+                );
+            }
+            if (msg.advanceRound) {
+                if (msg.nextGuideId !== undefined) {
+                    currentGuideId = msg.nextGuideId;
+                }
+                resetLocalRoundFlags();
+                if (typeof window.setTfmArrivals === "function") {
+                    window.setTfmArrivals([]);
+                }
+                if (msg.reason) {
+                    appendSystemMessage(msg.reason);
+                }
+                const rotation = getActiveRotationMaps(currentRoom);
+                const nextIdx =
+                    typeof msg.nextMapIndex === "number" && Number.isFinite(msg.nextMapIndex)
+                        ? ((msg.nextMapIndex % rotation.length) + rotation.length) % rotation.length
+                        : (((currentMapIndex + 1) % rotation.length) + rotation.length) % rotation.length;
+                const nextMapObj = rotation[nextIdx] || rotation[0];
+                const nextName = nextMapObj ? nextMapObj.name : "Siguiente Mapa";
+                loadMap(nextIdx, `${msg.reason || "Nueva ronda"} — ${nextName}`);
+                sendPlayerState();
+                renderRoster();
+            }
         } else if (msg.type === "round_won") {
             syncApprovedMapsFromMessage(msg);
             const winTimeNum = Number(msg.winTime);
@@ -250,8 +299,6 @@ try {
                     profile.gems = Number(msg.account.gems) || profile.gems;
                     profile.bestTime =
                         typeof msg.account.bestTime === "number" ? msg.account.bestTime : profile.bestTime;
-                } else {
-                    profile.rounds += 1;
                 }
                 saveProfile();
             } else {
@@ -281,36 +328,33 @@ try {
                 currentGuideId = msg.nextGuideId;
             }
 
-            for (const remote of remotePlayers.values()) {
-                remote.hasGem = false;
-                remote.isClimbing = false;
-                remote.vx = 0;
-                remote.vy = 0;
-            }
-
-            player.hasGem = false;
-            claimedThisRound = false;
-            breadCollectedThisRound = false;
-
-            if (typeof window.recordTfmArrival === "function") {
-                window.recordTfmArrival(msg.winnerId, msg.winnerName, winTimeNum, true);
-            }
-
             appendSystemMessage(`🥇 ¡${msg.winnerName} llegó a la casita y ganó el First en ${msg.winTime}s!`);
 
-            const rotation = getActiveRotationMaps(currentRoom);
-            const nextIdx =
-                typeof msg.nextMapIndex === "number" && Number.isFinite(msg.nextMapIndex)
-                    ? ((msg.nextMapIndex % rotation.length) + rotation.length) % rotation.length
-                    : (((currentMapIndex + 1) % rotation.length) + rotation.length) % rotation.length;
+            if (msg.advanceRound) {
+                resetLocalRoundFlags();
+                if (typeof window.setTfmArrivals === "function") {
+                    window.setTfmArrivals([]);
+                }
+                const rotation = getActiveRotationMaps(currentRoom);
+                const nextIdx =
+                    typeof msg.nextMapIndex === "number" && Number.isFinite(msg.nextMapIndex)
+                        ? ((msg.nextMapIndex % rotation.length) + rotation.length) % rotation.length
+                        : (((currentMapIndex + 1) % rotation.length) + rotation.length) % rotation.length;
 
-            const nextMapObj = rotation[nextIdx] || rotation[0];
-            const nextName = nextMapObj ? nextMapObj.name : "Siguiente Mapa";
-            loadMap(
-                nextIdx,
-                `¡FIRST de ${msg.winnerName} (${msg.winTime}s)! Siguiente: ${nextName}`
-            );
-            sendPlayerState();
+                const nextMapObj = rotation[nextIdx] || rotation[0];
+                const nextName = nextMapObj ? nextMapObj.name : "Siguiente Mapa";
+                loadMap(
+                    nextIdx,
+                    `¡FIRST de ${msg.winnerName} (${msg.winTime}s)! Siguiente: ${nextName}`
+                );
+                sendPlayerState();
+            } else {
+                claimedThisRound = true;
+                if (typeof window.setTfmArrivals === "function") {
+                    window.setTfmArrivals(Array.isArray(msg.arrivals) ? msg.arrivals : []);
+                }
+            }
+
             renderRoster();
             if (document.getElementById("clanModal")?.classList.contains("open")) {
                 renderClanModal();
@@ -321,16 +365,10 @@ try {
                 currentGuideId = msg.nextGuideId;
             }
 
-            for (const remote of remotePlayers.values()) {
-                remote.hasGem = false;
-                remote.isClimbing = false;
-                remote.vx = 0;
-                remote.vy = 0;
+            resetLocalRoundFlags();
+            if (typeof window.setTfmArrivals === "function") {
+                window.setTfmArrivals([]);
             }
-
-            player.hasGem = false;
-            claimedThisRound = false;
-            breadCollectedThisRound = false;
 
             const rotation = getActiveRotationMaps(currentRoom);
             const nextIdx =

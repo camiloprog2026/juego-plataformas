@@ -1,6 +1,6 @@
-// --- Panel HUD de llegadas sincronizado con la ronda del servidor ---
+// --- Ranking de llegada de la ronda actual (estilo Transformice) ---
 (function () {
-    let recentWinners = [];
+    let currentRoundArrivals = [];
 
     function isLoginModalVisible() {
         const authModal = document.getElementById("authModal");
@@ -18,10 +18,10 @@
                 position: fixed;
                 top: 52px;
                 right: 16px;
-                width: 248px;
-                max-height: 220px;
+                width: 256px;
+                max-height: 240px;
                 overflow-y: auto;
-                background: rgba(15, 23, 42, 0.88);
+                background: rgba(15, 23, 42, 0.9);
                 border: 1px solid #334155;
                 border-left: 4px solid #f59e0b;
                 border-radius: 10px;
@@ -65,13 +65,13 @@
                 gap: 6px;
                 padding: 4px 7px;
                 border-radius: 6px;
-                background: rgba(30, 41, 59, 0.78);
+                background: rgba(30, 41, 59, 0.8);
                 border: 1px solid rgba(71, 85, 105, 0.45);
                 font-variant-numeric: tabular-nums;
               }
               #tfmArrivalBoard .tfm-arrival-row.is-first {
-                background: rgba(245, 158, 11, 0.2);
-                border-color: rgba(251, 191, 36, 0.7);
+                background: rgba(245, 158, 11, 0.22);
+                border-color: rgba(251, 191, 36, 0.75);
               }
               #tfmArrivalBoard .tfm-empty {
                 color: #94a3b8;
@@ -92,11 +92,11 @@
             board.style.display = isLoginModalVisible() ? "none" : "";
             board.innerHTML = `
               <div class="tfm-board-head">
-                <span>🏠 Últimos Firsts</span>
-                <span id="tfmRoundClockBadge" class="tfm-timer-pill">0.0s</span>
+                <span>🏠 Llegadas</span>
+                <span id="tfmRoundClockBadge" class="tfm-timer-pill">0.0s / 60s</span>
               </div>
               <div id="tfmArrivalList" class="tfm-arrival-list">
-                <div class="tfm-empty">Aún no hay ganadores en la sala...</div>
+                <div class="tfm-empty">Aún no entra nadie a la casita...</div>
               </div>
             `;
             document.body.appendChild(board);
@@ -126,32 +126,35 @@
         const curTime = typeof roundTime !== "undefined" ? roundTime : 0;
 
         if (clockEl) {
-            const limitLabel =
-                typeof currentMode !== "undefined" && currentMode && currentMode.roundLimit
-                    ? ` / ${currentMode.roundLimit}s`
-                    : "";
-            clockEl.textContent = `${formatElapsedBadge(curTime)}${limitLabel}`;
+            const limitSec =
+                typeof currentMode !== "undefined" && currentMode && typeof currentMode.roundLimit === "number" && currentMode.roundLimit > 0
+                    ? currentMode.roundLimit
+                    : 60;
+            clockEl.textContent = `${formatElapsedBadge(curTime)} / ${limitSec}s`;
         }
 
         if (!listEl) return;
         listEl.innerHTML = "";
 
-        if (!recentWinners.length) {
-            listEl.innerHTML = '<div class="tfm-empty">Aún no hay ganadores en la sala...</div>';
+        if (!currentRoundArrivals.length) {
+            listEl.innerHTML = '<div class="tfm-empty">Aún no entra nadie a la casita...</div>';
             return;
         }
 
-        recentWinners.forEach((entry, idx) => {
+        currentRoundArrivals.forEach((entry, idx) => {
             const row = document.createElement("div");
-            row.className = `tfm-arrival-row${idx === 0 ? " is-first" : ""}`;
+            row.className = `tfm-arrival-row${entry.isFirst || idx === 0 ? " is-first" : ""}`;
+
+            const pos = idx + 1;
+            const badge = entry.isFirst || pos === 1 ? "🥇 FIRST" : pos === 2 ? "🥈 #2" : pos === 3 ? "🥉 #3" : `#${pos}`;
 
             const leftSpan = document.createElement("span");
-            leftSpan.style.cssText = "overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:148px;";
-            leftSpan.textContent = `🥇 ${entry.name}`;
+            leftSpan.style.cssText = "overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:154px;";
+            leftSpan.textContent = `${badge} ${entry.name}`;
 
             const rightSpan = document.createElement("span");
             rightSpan.style.cssText = "color:#cbd5e1;font-weight:700;";
-            rightSpan.textContent = `${Number(entry.elapsed || 0).toFixed(2)}s`;
+            rightSpan.textContent = `+${Number(entry.elapsed || 0).toFixed(2)}s`;
 
             row.appendChild(leftSpan);
             row.appendChild(rightSpan);
@@ -159,16 +162,8 @@
         });
     }
 
-    window.recordTfmArrival = function recordTfmArrival(participantId, participantName, elapsedSec) {
-        const cleanElapsed = Math.max(0.01, Number(elapsedSec) || 0);
-        recentWinners.unshift({
-            id: String(participantId || "player"),
-            name: participantName || "Perrito",
-            elapsed: cleanElapsed
-        });
-        if (recentWinners.length > 5) {
-            recentWinners.length = 5;
-        }
+    window.setTfmArrivals = function setTfmArrivals(arrivalsList) {
+        currentRoundArrivals = Array.isArray(arrivalsList) ? arrivalsList.slice() : [];
         renderArrivalBoard();
     };
 

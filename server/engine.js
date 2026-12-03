@@ -6,6 +6,7 @@ const keys = {
 };
 
 let jumpJustPressed = false;
+let arrivedThisRound = false;
 
 function isTypingInInput() {
     const active = document.activeElement;
@@ -408,15 +409,20 @@ function update(dt) {
         roundGraceTimer = Math.max(0, roundGraceTimer - dt);
     }
 
-    if (currentMode.roundLimit !== null && roundTime >= currentMode.roundLimit && !claimedThisRound) {
+    const roundLimitSec =
+        currentMode && typeof currentMode.roundLimit === "number" && currentMode.roundLimit > 0
+            ? currentMode.roundLimit
+            : 60;
+
+    if (roundTime >= roundLimitSec && !claimedThisRound) {
         claimedThisRound = true;
-        appendSystemMessage(`⏱️ ¡Tiempo agotado en modo ${currentMode.label}! Siguiente mapa.`);
+        appendSystemMessage(`⏱️ ¡Tiempo agotado (${roundLimitSec}s)! Siguiente mapa.`);
         if (socket && socket.readyState === WebSocket.OPEN) {
             socket.send(
                 JSON.stringify({
                     type: "round_complete",
                     expectedMapIndex: currentMapIndex,
-                    reason: `Tiempo agotado (${currentMode.roundLimit}s)`
+                    reason: `Tiempo agotado (${roundLimitSec}s)`
                 })
             );
         } else {
@@ -517,30 +523,56 @@ function update(dt) {
     }
 
     const graceReady = typeof roundGraceTimer !== "number" || roundGraceTimer <= 0;
-    if (graceReady && !claimedThisRound && player.hasGem && overlaps(player, goal)) {
-        claimedThisRound = true;
+    if (graceReady && player.hasGem && overlaps(player, goal)) {
         player.hasGem = false;
-        spawnParticles(
-            goal.x + goal.width / 2,
-            goal.y + goal.height / 2,
-            26,
-            {
-                color: "#06d6a0",
-                minSpeed: 70,
-                maxSpeed: 230,
-                minSize: 3,
-                maxSize: 7,
-                life: 0.55,
-                gravity: 220,
-                baseAngle: -Math.PI / 2,
-                spreadAngle: Math.PI * 2
-            }
-        );
         sendPlayerState();
-        if (socket && socket.readyState === WebSocket.OPEN) {
-            socket.send(JSON.stringify({ type: "claim_first" }));
-        } else {
-            loadMap(currentMapIndex + 1, "¡Llegaste a la casita! Siguiente mapa.");
+
+        if (!claimedThisRound) {
+            claimedThisRound = true;
+            arrivedThisRound = true;
+            spawnParticles(
+                goal.x + goal.width / 2,
+                goal.y + goal.height / 2,
+                26,
+                {
+                    color: "#06d6a0",
+                    minSpeed: 70,
+                    maxSpeed: 230,
+                    minSize: 3,
+                    maxSize: 7,
+                    life: 0.55,
+                    gravity: 220,
+                    baseAngle: -Math.PI / 2,
+                    spreadAngle: Math.PI * 2
+                }
+            );
+            if (socket && socket.readyState === WebSocket.OPEN) {
+                socket.send(JSON.stringify({ type: "claim_first" }));
+            } else {
+                loadMap(currentMapIndex + 1, "¡Llegaste a la casita! Siguiente mapa.");
+            }
+        } else if (!arrivedThisRound) {
+            arrivedThisRound = true;
+            statusMessage = "¡Llegaste a la casita! Esperando a los demás o fin de ronda.";
+            spawnParticles(
+                goal.x + goal.width / 2,
+                goal.y + goal.height / 2,
+                14,
+                {
+                    color: "#38bdf8",
+                    minSpeed: 50,
+                    maxSpeed: 160,
+                    minSize: 2,
+                    maxSize: 5,
+                    life: 0.4,
+                    gravity: 220,
+                    baseAngle: -Math.PI / 2,
+                    spreadAngle: Math.PI * 2
+                }
+            );
+            if (socket && socket.readyState === WebSocket.OPEN) {
+                socket.send(JSON.stringify({ type: "player_arrived" }));
+            }
         }
     }
 }
