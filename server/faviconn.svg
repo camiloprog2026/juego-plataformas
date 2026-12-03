@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <title>Favicon TransforDogs</title>
+  
+  <circle cx="64" cy="64" r="64" fill="#1b2432" />
+  
+  <path d="M38 52C34 52 31 55 31 59C31 63 34 66 38 66H42V73C42 77 45 80 49 80C53 80 56 77 56 73V66H72V73C72 77 75 80 79 80C83 80 86 77 86 73V66H90C94 66 97 63 97 59C97 55 94 52 90 52H86V45C86 41 83 38 79 38C75 38 72 41 72 45V52H56V45C56 41 53 38 49 38C45 38 42 41 42 45V52H38Z" fill="#fbbf24" stroke="#3e220d" stroke-width="2" />
+  
+  
+  <path d="M36 24C36 24 30 31 28 37C26 43 29 48 29 48C29 48 35 40 40 35C45 30 49 22 49 22C49 22 36 24 36 24Z" fill="#d9a066" />
+  
+  <path d="M92 24C92 24 98 31 100 37C102 43 99 48 99 48C99 48 93 40 88 35C83 30 79 22 79 22C79 22 92 24 92 24Z" fill="#d9a066" />
+  
+  <path d="M32 40C32 25 50 15 64 15C78 15 96 25 96 40V60C96 72 86 82 74 82H54C42 82 32 72 32 60V40Z" fill="#d9a066" />
+  
+  <ellipse cx="64" cy="65" rx="24" ry="16" fill="#eedaae" />
+  
+  <circle cx="64" cy="59" r="5" fill="#3e220d" />
+  <path d="M64 64V72M58 71H70" stroke="#3e220d" stroke-width="3" stroke-linecap="round" />
+  
+  <circle cx="53" cy="54" r="4" fill="#3e220d" />
+  <circle cx="75" cy="54" r="4" fill="#3e220d" />
+</svg>
