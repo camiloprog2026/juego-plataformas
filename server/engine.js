@@ -90,8 +90,8 @@ function stepRunner(runner, controls, dt) {
         if (runner.wallCoyoteTimer > 0) {
             runner.wallCoyoteTimer = Math.max(0, runner.wallCoyoteTimer - dt);
         }
-        // Permite 1 salto en el aire al ir bajando/cayendo tras salir de un obstáculo en altura
-        if (!runner.hasElevatedAirHop && runner.vy > 60 && runner.y < canvas.height - 95) {
+        // Solo habilita el salto en el aire al bajar desde un obstáculo en altura (no en saltos bajos o desde el suelo)
+        if (!runner.hasElevatedAirHop && runner.vy > 80 && runner.y < 220) {
             runner.airJumpCharges = 1;
             runner.hasElevatedAirHop = true;
         }
@@ -250,6 +250,7 @@ function stepRunner(runner, controls, dt) {
         runner.coyoteTimer = 0;
         runner.jumpBufferTimer = 0;
         runner.airJumpCharges = 0;
+        runner.hasElevatedAirHop = false;
         runner.wallTouchReady = false;
         runner.wallCoyoteTimer = 0;
 
