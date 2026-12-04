@@ -1,9 +1,22 @@
+function applyBlockRotation(targetCtx, block) {
+    const angleDeg = Number(block && block.angle) || 0;
+    if (!angleDeg) return false;
+    const cx = block.x + block.width / 2;
+    const cy = block.y + block.height / 2;
+    targetCtx.translate(cx, cy);
+    targetCtx.rotate((angleDeg * Math.PI) / 180);
+    targetCtx.translate(-cx, -cy);
+    return true;
+}
+
 function drawMaterialBlock(block) {
     if (!ctx) return;
     const mat = block.material || "wood";
     const { x, y, width: w, height: h } = block;
 
     ctx.save();
+    applyBlockRotation(ctx, block);
+
     if (mat === "bone") {
         ctx.fillStyle = "#f1f5f9";
         ctx.beginPath();
@@ -59,6 +72,7 @@ function drawSpringPad(sp) {
     if (!ctx) return;
     const { x, y, width: w, height: h } = sp;
     ctx.save();
+    applyBlockRotation(ctx, sp);
     ctx.fillStyle = "#059669";
     ctx.fillRect(x, y + h - 5, w, 5);
     ctx.fillStyle = "#34d399";
@@ -72,6 +86,7 @@ function drawHazardZone(hZone) {
     if (!ctx) return;
     const { x, y, width: w, height: h, material } = hZone;
     ctx.save();
+    applyBlockRotation(ctx, hZone);
     if (material === "lava") {
         ctx.fillStyle = "#ea580c";
         ctx.fillRect(x, y, w, h);
@@ -537,14 +552,15 @@ function drawEditorPreviewOverlay() {
             const h = rawH >= 10 ? rawH : mat.defaultH;
             const x = rawW >= 18 ? Math.min(dragStartWorld.x, dragCurrentWorld.x) : dragCurrentWorld.x - w / 2;
             const y = rawH >= 10 ? Math.min(dragStartWorld.y, dragCurrentWorld.y) : dragCurrentWorld.y - h / 2;
+            const angle = typeof editorRotationDeg === "number" ? editorRotationDeg : 0;
 
             ctx.globalAlpha = 0.65;
             if (mat.category === "solid") {
-                drawMaterialBlock({ x, y, width: w, height: h, material: mat.id });
+                drawMaterialBlock({ x, y, width: w, height: h, material: mat.id, angle });
             } else if (mat.category === "hazard") {
-                drawHazardZone({ x, y, width: w, height: h, material: mat.id });
+                drawHazardZone({ x, y, width: w, height: h, material: mat.id, angle });
             } else {
-                drawSpringPad({ x, y, width: w, height: h });
+                drawSpringPad({ x, y, width: w, height: h, angle });
             }
         }
     }

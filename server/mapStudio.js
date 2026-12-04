@@ -1,6 +1,7 @@
 // --- Estado del Editor, Mis Mapas y Moderación por Sala ---
 let editorActive = false;
 let activeTool = "bone";
+let editorRotationDeg = 0;
 let editorDraft = null;
 let myCreatedMaps = [];
 let pendingMapsQueue = [];
@@ -8,6 +9,30 @@ let approvedCustomMaps = [];
 let isDraggingEditor = false;
 let dragStartWorld = null;
 let dragCurrentWorld = null;
+
+function normalizeAngleDeg(deg) {
+    let a = ((Number(deg) || 0) % 360 + 360) % 360;
+    if (a > 180) a -= 360;
+    return Math.round(a);
+}
+
+function stepEditorRotation(deltaDeg) {
+    editorRotationDeg = normalizeAngleDeg(editorRotationDeg + deltaDeg);
+    updateRotationBadgeUi();
+    updateStudioStatus(`Rotación activa: ${editorRotationDeg}° (rueda del mouse o botones para girar).`);
+}
+
+function setEditorRotation(deg) {
+    editorRotationDeg = normalizeAngleDeg(deg);
+    updateRotationBadgeUi();
+}
+
+function updateRotationBadgeUi() {
+    const badge = document.getElementById("editorAngleBadge");
+    if (badge) {
+        badge.textContent = `📐 ${editorRotationDeg}°`;
+    }
+}
 
 function ensureFullscreenStyles() {
     if (document.getElementById("cleanFullscreenAndStudioStyle")) return;
@@ -142,6 +167,20 @@ function ensureFullscreenStyles() {
       background: #0284c7;
       border-color: #7dd3fc;
       color: #ffffff;
+    }
+    .angle-chip {
+      padding: 4px 8px;
+      border-radius: 6px;
+      border: 1px solid #475569;
+      background: #0f172a;
+      color: #fde68a;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .angle-chip:hover {
+      background: #1e293b;
+      border-color: #fbbf24;
     }
     .studio-mod-box, .studio-subpanel {
       display: none;
@@ -296,22 +335,45 @@ function createEmptyDraftMap(title = "Mapa de Perrito") {
         goal: { x: 706, y: 326, width: 42, height: 54 },
         gem: { x: 400, y: 210, width: 28, height: 20 },
         solids: [
-            { x: 0, y: 380, width: 800, height: 70, material: "wood" },
-            { x: 250, y: 260, width: 110, height: 20, material: "bone" },
-            { x: 460, y: 230, width: 100, height: 22, material: "chocolate" },
-            { x: 580, y: 310, width: 90, height: 18, material: "ice" }
+            { x: 0, y: 380, width: 800, height: 70, material: "wood", angle: 0 },
+            { x: 250, y: 260, width: 110, height: 20, material: "bone", angle: 0 },
+            { x: 460, y: 230, width: 100, height: 22, material: "chocolate", angle: 0 },
+            { x: 580, y: 310, width: 90, height: 18, material: "ice", angle: 0 }
         ],
         hazards: [
-            { x: 375, y: 368, width: 70, height: 12, material: "lava" }
+            { x: 375, y: 368, width: 70, height: 12, material: "lava", angle: 0 }
         ],
         springs: [
-            { x: 170, y: 366, width: 54, height: 14, material: "bounce", bounceForce: 760 }
+            { x: 170, y: 366, width: 54, height: 14, material: "bounce", bounceForce: 760, angle: 0 }
         ]
     };
 }
 
+function bindEditorWheelRotation() {
+    if (window.__tfdWheelRotationBound) return;
+    window.__tfdWheelRotationBound = true;
+    window.addEventListener(
+        "wheel",
+        (e) => {
+            if (!editorActive) return;
+            if (!canvas) return;
+            const rect = canvas.getBoundingClientRect();
+            const overCanvas =
+                e.clientX >= rect.left &&
+                e.clientX <= rect.right &&
+                e.clientY >= rect.top &&
+                e.clientY <= rect.bottom;
+            if (!overCanvas) return;
+            e.preventDefault();
+            stepEditorRotation(e.deltaY < 0 ? 15 : -15);
+        },
+        { passive: false }
+    );
+}
+
 function ensureEditorBarUi() {
     ensureFullscreenStyles();
+    bindEditorWheelRotation();
     if (document.getElementById("mapStudioBar")) return;
 
     const bar = document.createElement("div");
@@ -437,6 +499,40 @@ function ensureEditorBarUi() {
         toolButtonsRow.appendChild(btn);
     }
 
+    const rotationRow = document.createElement("div");
+    rotationRow.className = "studio-controls-group";
+
+    const rotLeftBtn = document.createElement("button");
+    rotLeftBtn.type = "button";
+    rotLeftBtn.className = "angle-chip";
+    rotLeftBtn.textContent = "↺ -15°";
+    rotLeftBtn.title = "Girar material 15° antihorario";
+    rotLeftBtn.addEventListener("click", () => stepEditorRotation(-15));
+
+    const rotRightBtn = document.createElement("button");
+    rotRightBtn.type = "button";
+    rotRightBtn.className = "angle-chip";
+    rotRightBtn.textContent = "↻ +15°";
+    rotRightBtn.title = "Girar material 15° horario";
+    rotRightBtn.addEventListener("click", () => stepEditorRotation(15));
+
+    const rotResetBtn = document.createElement("button");
+    rotResetBtn.type = "button";
+    rotResetBtn.className = "angle-chip";
+    rotResetBtn.textContent = "0°";
+    rotResetBtn.title = "Restablecer rotación a 0°";
+    rotResetBtn.addEventListener("click", () => setEditorRotation(0));
+
+    const angleBadge = document.createElement("span");
+    angleBadge.id = "editorAngleBadge";
+    angleBadge.style.cssText = "font-size:11px;font-weight:700;color:#7dd3fc;padding:0 4px;";
+    angleBadge.textContent = `📐 ${editorRotationDeg}°`;
+
+    rotationRow.appendChild(rotLeftBtn);
+    rotationRow.appendChild(rotRightBtn);
+    rotationRow.appendChild(rotResetBtn);
+    rotationRow.appendChild(angleBadge);
+
     const saveDraftBtn = document.createElement("button");
     saveDraftBtn.type = "button";
     saveDraftBtn.id = "editorSaveDraftBtn";
@@ -463,6 +559,7 @@ function ensureEditorBarUi() {
 
     toolsPanel.appendChild(nameInput);
     toolsPanel.appendChild(toolButtonsRow);
+    toolsPanel.appendChild(rotationRow);
     toolsPanel.appendChild(saveDraftBtn);
     toolsPanel.appendChild(testPlayBtn);
     toolsPanel.appendChild(submitMapBtn);
@@ -570,6 +667,7 @@ function ensureEditorBarUi() {
     clearDraftBtn.addEventListener("click", () => {
         editorDraft = createEmptyDraftMap("Nuevo Mapa");
         nameInput.value = editorDraft.name;
+        setEditorRotation(0);
         updateStudioStatus("Plantilla reiniciada.");
     });
 
@@ -635,6 +733,7 @@ function ensureEditorBarUi() {
     }
 
     highlightActiveToolButton();
+    updateRotationBadgeUi();
     refreshApprovedMapSelector();
     renderMyMapsList();
     syncAdminAndEditorUi();
@@ -1263,9 +1362,10 @@ function setEditorMode(enabled) {
         toggleBtn.classList.toggle("primary", editorActive);
     }
 
+    updateRotationBadgeUi();
     updateStudioStatus(
         editorActive
-            ? "Editor activo: arrastra para crear bloques/zonas o clic para ubicar Inicio/Pan/Casita."
+            ? "Editor activo: arrastra para crear bloques/zonas, usa ↺ -15° / ↻ +15° o rueda para girar."
             : "Wall jump estilo Transformice • Chocolate • Hielo."
     );
 }
@@ -1296,9 +1396,9 @@ function submitDraftMapForApproval() {
         spawn: { ...editorDraft.spawn },
         goal: { ...editorDraft.goal },
         gem: { ...editorDraft.gem },
-        solids: (editorDraft.solids || []).map((s) => ({ ...s })),
-        hazards: (editorDraft.hazards || []).map((h) => ({ ...h })),
-        springs: (editorDraft.springs || []).map((sp) => ({ ...sp }))
+        solids: (editorDraft.solids || []).map((s) => ({ ...s, angle: normalizeAngleDeg(s.angle) })),
+        hazards: (editorDraft.hazards || []).map((h) => ({ ...h, angle: normalizeAngleDeg(h.angle) })),
+        springs: (editorDraft.springs || []).map((sp) => ({ ...sp, angle: normalizeAngleDeg(sp.angle) }))
     };
 
     editorDraft.id = submission.id;
@@ -1597,6 +1697,7 @@ function applyEditorPlacement(startPt, endPt) {
     const height = rawH >= 10 ? rawH : mat.defaultH;
     const x = rawW >= 18 ? Math.min(startPt.x, endPt.x) : Math.max(0, Math.min(canvas.width - width, endPt.x - width / 2));
     const y = rawH >= 10 ? Math.min(startPt.y, endPt.y) : Math.max(38, Math.min(canvas.height - height - 6, endPt.y - height / 2));
+    const angle = normalizeAngleDeg(editorRotationDeg);
 
     if (mat.category === "solid") {
         editorDraft.solids.push({
@@ -1606,7 +1707,8 @@ function applyEditorPlacement(startPt, endPt) {
             height,
             material: mat.id,
             friction: mat.friction,
-            restitution: mat.restitution
+            restitution: mat.restitution,
+            angle
         });
     } else if (mat.category === "hazard") {
         editorDraft.hazards.push({
@@ -1616,7 +1718,8 @@ function applyEditorPlacement(startPt, endPt) {
             height,
             material: mat.id,
             friction: mat.friction,
-            restitution: mat.restitution
+            restitution: mat.restitution,
+            angle
         });
     } else if (mat.category === "bounce") {
         editorDraft.springs.push({
@@ -1627,7 +1730,8 @@ function applyEditorPlacement(startPt, endPt) {
             material: mat.id,
             friction: mat.friction,
             restitution: mat.restitution,
-            bounceForce: mat.bounceForce || 760
+            bounceForce: mat.bounceForce || 760,
+            angle
         });
     }
 }
