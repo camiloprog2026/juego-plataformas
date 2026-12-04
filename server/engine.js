@@ -66,15 +66,12 @@ function overlaps(a, b) {
     );
 }
 
-function resolveRotatedBlockCollision(runner, block) {
-    const angleDeg = Number(block && block.angle) || 0;
-    if (!angleDeg) {
-        return { collided: overlaps(runner, block), pushX: 0, pushY: 0, normalX: 0, normalY: 0 };
-    }
-
+// Colisión exacta entre el perrito (AABB) y cualquier bloque o trampolín (recto o rotado con `angle`)
+function resolveOrientedBoxCollision(runner, box) {
+    const angleDeg = Number(box && box.angle) || 0;
     const rad = (angleDeg * Math.PI) / 180;
-    const cx = block.x + block.width / 2;
-    const cy = block.y + block.height / 2;
+    const cx = box.x + box.width / 2;
+    const cy = box.y + box.height / 2;
     const cos = Math.cos(-rad);
     const sin = Math.sin(-rad);
 
@@ -101,11 +98,11 @@ function resolveRotatedBlockCollision(runner, block) {
         if (ly > maxLY) maxLY = ly;
     }
 
-    const halfW = block.width / 2;
-    const halfH = block.height / 2;
+    const halfW = box.width / 2;
+    const halfH = box.height / 2;
 
     if (maxLX <= -halfW || minLX >= halfW || maxLY <= -halfH || minLY >= halfH) {
-        return { collided: false, pushX: 0, pushY: 0, normalX: 0, normalY: 0 };
+        return { collided: false, pushX: 0, pushY: 0, normalX: 0, normalY: 0, localSide: null };
     }
 
     const overlapLeft = maxLX - (-halfW);
@@ -118,19 +115,24 @@ function resolveRotatedBlockCollision(runner, block) {
     let localPushY = 0;
     let localNormalX = 0;
     let localNormalY = 0;
+    let localSide = "top";
 
     if (minOverlap === overlapTop) {
         localPushY = -overlapTop;
         localNormalY = -1;
+        localSide = "top";
     } else if (minOverlap === overlapBottom) {
         localPushY = overlapBottom;
         localNormalY = 1;
+        localSide = "bottom";
     } else if (minOverlap === overlapLeft) {
         localPushX = -overlapLeft;
         localNormalX = -1;
+        localSide = "left";
     } else {
         localPushX = overlapRight;
         localNormalX = 1;
+        localSide = "right";
     }
 
     const wCos = Math.cos(rad);
@@ -141,44 +143,12 @@ function resolveRotatedBlockCollision(runner, block) {
     const normalX = localNormalX * wCos - localNormalY * wSin;
     const normalY = localNormalX * wSin + localNormalY * wCos;
 
-    return { collided: true, pushX, pushY, normalX, normalY };
-}
-
-// Revisa si el perrito está cayendo sobre la superficie superior del trampolín (sin teletransportar)
-function touchesSpringSurface(runner, sp, prevX = runner.x, prevY = runner.y) {
-    if (runner.vy < 0) return false;
-
-    const angleDeg = Number(sp && sp.angle) || 0;
-    const rad = (angleDeg * Math.PI) / 180;
-    const cx = sp.x + sp.width / 2;
-    const cy = sp.y + sp.height / 2;
-
-    const cos = Math.cos(-rad);
-    const sin = Math.sin(-rad);
-    const halfW = sp.width / 2 + 2;
-    const halfH = sp.height / 2 + 2;
-
-    const prevFootX = prevX + runner.width * 0.5;
-    const prevFootY = prevY + runner.height;
-    const prevLocalY = (prevFootX - cx) * sin + (prevFootY - cy) * cos;
-
-    if (prevLocalY > halfH + 2) {
-        return false;
-    }
-
-    const footX = runner.x + runner.width * 0.5;
-    const footY = runner.y + runner.height;
-    const localX = (footX - cx) * cos - (footY - cy) * sin;
-    const localY = (footX - cx) * sin + (footY - cy) * cos;
-
-    return Math.abs(localX) <= halfW && localY >= -halfH - 3 && localY <= halfH + 2;
+    return { collided: true, pushX, pushY, normalX, normalY, localSide };
 }
 
 function stepRunner(runner, controls, dt) {
     if (!canvas) return;
 
-    const prevX = runner.x;
-    const prevY = runner.y;
     const breadInertiaMult = runner.hasGem ? 0.92 : 1.0;
 
     if (typeof runner.airJumpCharges !== "number") {
@@ -497,7 +467,7 @@ function stepRunner(runner, controls, dt) {
         const angleDeg = Number(block && block.angle) || 0;
         if (!angleDeg) continue;
 
-        const hit = resolveRotatedBlockCollision(runner, block);
+        const hit = resolveOrientedBoxCollision(runner, block);
         if (!hit.collided) continue;
 
         const spec = getBlockMaterialSpec(block);
@@ -527,17 +497,27 @@ function stepRunner(runner, controls, dt) {
         }
     }
 
-    // Rebote controlado en el trampolín sin teletransportar al perrito
+    // Trampolines tratados como cuerpos sólidos orientados: nunca se traspasan ni teletransportan
     for (const sp of springs) {
-        if (touchesSpringSurface(runner, sp, prevX, prevY)) {
+        const hit = resolveOrientedBoxCollision(runner, sp);
+        if (!hit.collided) continue;
+
+        // Empuja suavemente hacia afuera por la cara tocada sin atravesar ni teletransportar al otro lado
+        runner.x += hit.pushX;
+        runner.y += hit.pushY;
+
+        if (hit.localSide === "top") {
             const bounceVel = sp.bounceForce || 760;
             const angleDeg = Number(sp.angle) || 0;
             const rad = (angleDeg * Math.PI) / 180;
             const nx = Math.sin(rad);
+            const ny = -Math.cos(rad);
 
-            runner.vy = -bounceVel;
-            if (Math.abs(nx) > 0.05) {
-                runner.vx += nx * 160;
+            runner.vy = ny * bounceVel;
+            if (Math.abs(nx) > 0.02) {
+                runner.vx = nx * bounceVel * 0.65;
+                runner.facing = nx > 0 ? 1 : -1;
+                runner.wallJumpLock = 0.1;
             }
             runner.onGround = false;
             runner.airJumpCharges = 0;
@@ -554,11 +534,15 @@ function stepRunner(runner, controls, dt) {
                     maxSpeed: 130,
                     life: 0.25,
                     gravity: 200,
-                    baseAngle: -Math.PI / 2,
-                    spreadAngle: Math.PI * 0.7
+                    baseAngle: Math.atan2(ny, nx),
+                    spreadAngle: Math.PI * 0.5
                 }
             );
-            break;
+        } else {
+            // Si toca por abajo o por los lados traseros, frena el avance como superficie sólida sin lanzar ni teletransportar
+            if (hit.normalY > 0.25 && runner.vy < 0) runner.vy = 0;
+            if (hit.normalX > 0.25 && runner.vx < 0) runner.vx = 0;
+            if (hit.normalX < -0.25 && runner.vx > 0) runner.vx = 0;
         }
     }
 
@@ -587,7 +571,7 @@ function stepRunner(runner, controls, dt) {
 
         for (const h of hazards) {
             const hHit = Number(h && h.angle) || 0
-                ? resolveRotatedBlockCollision(player, h).collided
+                ? resolveOrientedBoxCollision(player, h).collided
                 : overlaps(player, h);
             if (hHit) {
                 const isLava = h.material === "lava";
