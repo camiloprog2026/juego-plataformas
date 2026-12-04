@@ -144,7 +144,7 @@ function resolveRotatedBlockCollision(runner, block) {
     return { collided: true, pushX, pushY, normalX, normalY };
 }
 
-// Revisa si el perrito toca o cruza la superficie del trampolín (rotado o recto) sin traspasarlo
+// Revisa si el perrito toca desde el frente/arriba la superficie del trampolín sin teletransportarlo
 function touchesSpringSurface(runner, sp, prevX = runner.x, prevY = runner.y) {
     const angleDeg = Number(sp && sp.angle) || 0;
     const rad = (angleDeg * Math.PI) / 180;
@@ -153,10 +153,18 @@ function touchesSpringSurface(runner, sp, prevX = runner.x, prevY = runner.y) {
 
     const cos = Math.cos(-rad);
     const sin = Math.sin(-rad);
-    const halfW = sp.width / 2 + 6;
-    const halfH = sp.height / 2 + 6;
+    const halfW = sp.width / 2 + 4;
+    const halfH = sp.height / 2 + 4;
 
-    // Muestreamos entre la posición anterior y la actual para no atravesar el trampolín en caídas rápidas
+    const prevFootX = prevX + runner.width * 0.5;
+    const prevFootY = prevY + runner.height;
+    const prevLocalY = (prevFootX - cx) * sin + (prevFootY - cy) * cos;
+
+    // Si el perrito ya estaba por debajo del trampolín, no debe rebotar ni saltar hacia el otro lado
+    if (prevLocalY > halfH + 6) {
+        return false;
+    }
+
     const steps = 4;
     for (let s = 0; s <= steps; s++) {
         const t = s / steps;
@@ -165,9 +173,8 @@ function touchesSpringSurface(runner, sp, prevX = runner.x, prevY = runner.y) {
 
         const samplePoints = [
             { x: rx + runner.width * 0.5, y: ry + runner.height },
-            { x: rx + runner.width * 0.2, y: ry + runner.height - 2 },
-            { x: rx + runner.width * 0.8, y: ry + runner.height - 2 },
-            { x: rx + runner.width * 0.5, y: ry + runner.height * 0.65 }
+            { x: rx + runner.width * 0.25, y: ry + runner.height - 2 },
+            { x: rx + runner.width * 0.75, y: ry + runner.height - 2 }
         ];
 
         for (const pt of samplePoints) {
@@ -179,7 +186,7 @@ function touchesSpringSurface(runner, sp, prevX = runner.x, prevY = runner.y) {
             if (
                 Math.abs(localX) <= halfW &&
                 localY >= -halfH - 4 &&
-                localY <= halfH + 6
+                localY <= halfH + 3
             ) {
                 return true;
             }
@@ -542,7 +549,7 @@ function stepRunner(runner, controls, dt) {
         }
     }
 
-    // Rebote direccional del trampolín y reposicionamiento sobre su superficie para no traspasarlo
+    // Rebote direccional del trampolín sin teletransportar al perrito al otro lado
     for (const sp of springs) {
         if (runner.vy >= -40 && touchesSpringSurface(runner, sp, prevX, prevY)) {
             const bounceVel = sp.bounceForce || 760;
@@ -552,23 +559,9 @@ function stepRunner(runner, controls, dt) {
             const nx = Math.sin(rad);
             const ny = -Math.cos(rad);
 
-            const cx = sp.x + sp.width / 2;
-            const cy = sp.y + sp.height / 2;
-            const cos = Math.cos(-rad);
-            const sin = Math.sin(-rad);
-            const footX = runner.x + runner.width * 0.5;
-            const footY = runner.y + runner.height;
-            const localX = (footX - cx) * cos - (footY - cy) * sin;
-            const surfaceLocalY = -sp.height / 2 - 2;
-
-            // Convertir el punto de apoyo sobre el lomo del trampolín de vuelta a coordenadas del mundo
-            const wCos = Math.cos(rad);
-            const wSin = Math.sin(rad);
-            const worldSurfaceX = cx + localX * wCos - surfaceLocalY * wSin;
-            const worldSurfaceY = cy + localX * wSin + surfaceLocalY * wCos;
-
-            runner.x = worldSurfaceX - runner.width * 0.5;
-            runner.y = worldSurfaceY - runner.height;
+            // Pequeño margen de separación en la dirección normal para no quedar dentro del resorte
+            runner.x += nx * 3;
+            runner.y += ny * 3;
 
             runner.vy = ny * bounceVel;
             if (Math.abs(nx) > 0.02) {
