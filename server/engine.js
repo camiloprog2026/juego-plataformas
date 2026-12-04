@@ -144,8 +144,10 @@ function resolveRotatedBlockCollision(runner, block) {
     return { collided: true, pushX, pushY, normalX, normalY };
 }
 
-// Revisa si el perrito toca desde el frente/arriba la superficie del trampolín sin teletransportarlo
+// Revisa si el perrito está cayendo sobre la superficie superior del trampolín (sin teletransportar)
 function touchesSpringSurface(runner, sp, prevX = runner.x, prevY = runner.y) {
+    if (runner.vy < 0) return false;
+
     const angleDeg = Number(sp && sp.angle) || 0;
     const rad = (angleDeg * Math.PI) / 180;
     const cx = sp.x + sp.width / 2;
@@ -153,47 +155,23 @@ function touchesSpringSurface(runner, sp, prevX = runner.x, prevY = runner.y) {
 
     const cos = Math.cos(-rad);
     const sin = Math.sin(-rad);
-    const halfW = sp.width / 2 + 4;
-    const halfH = sp.height / 2 + 4;
+    const halfW = sp.width / 2 + 2;
+    const halfH = sp.height / 2 + 2;
 
     const prevFootX = prevX + runner.width * 0.5;
     const prevFootY = prevY + runner.height;
     const prevLocalY = (prevFootX - cx) * sin + (prevFootY - cy) * cos;
 
-    // Si el perrito ya estaba por debajo del trampolín, no debe rebotar ni saltar hacia el otro lado
-    if (prevLocalY > halfH + 6) {
+    if (prevLocalY > halfH + 2) {
         return false;
     }
 
-    const steps = 4;
-    for (let s = 0; s <= steps; s++) {
-        const t = s / steps;
-        const rx = prevX + (runner.x - prevX) * t;
-        const ry = prevY + (runner.y - prevY) * t;
+    const footX = runner.x + runner.width * 0.5;
+    const footY = runner.y + runner.height;
+    const localX = (footX - cx) * cos - (footY - cy) * sin;
+    const localY = (footX - cx) * sin + (footY - cy) * cos;
 
-        const samplePoints = [
-            { x: rx + runner.width * 0.5, y: ry + runner.height },
-            { x: rx + runner.width * 0.25, y: ry + runner.height - 2 },
-            { x: rx + runner.width * 0.75, y: ry + runner.height - 2 }
-        ];
-
-        for (const pt of samplePoints) {
-            const dx = pt.x - cx;
-            const dy = pt.y - cy;
-            const localX = dx * cos - dy * sin;
-            const localY = dx * sin + dy * cos;
-
-            if (
-                Math.abs(localX) <= halfW &&
-                localY >= -halfH - 4 &&
-                localY <= halfH + 3
-            ) {
-                return true;
-            }
-        }
-    }
-
-    return false;
+    return Math.abs(localX) <= halfW && localY >= -halfH - 3 && localY <= halfH + 2;
 }
 
 function stepRunner(runner, controls, dt) {
@@ -549,25 +527,17 @@ function stepRunner(runner, controls, dt) {
         }
     }
 
-    // Rebote direccional del trampolín sin teletransportar al perrito al otro lado
+    // Rebote controlado en el trampolín sin teletransportar al perrito
     for (const sp of springs) {
-        if (runner.vy >= -40 && touchesSpringSurface(runner, sp, prevX, prevY)) {
+        if (touchesSpringSurface(runner, sp, prevX, prevY)) {
             const bounceVel = sp.bounceForce || 760;
             const angleDeg = Number(sp.angle) || 0;
             const rad = (angleDeg * Math.PI) / 180;
-
             const nx = Math.sin(rad);
-            const ny = -Math.cos(rad);
 
-            // Pequeño margen de separación en la dirección normal para no quedar dentro del resorte
-            runner.x += nx * 3;
-            runner.y += ny * 3;
-
-            runner.vy = ny * bounceVel;
-            if (Math.abs(nx) > 0.02) {
-                runner.vx = nx * bounceVel * 0.72;
-                runner.facing = nx > 0 ? 1 : -1;
-                runner.wallJumpLock = 0.12;
+            runner.vy = -bounceVel;
+            if (Math.abs(nx) > 0.05) {
+                runner.vx += nx * 160;
             }
             runner.onGround = false;
             runner.airJumpCharges = 0;
@@ -584,8 +554,8 @@ function stepRunner(runner, controls, dt) {
                     maxSpeed: 130,
                     life: 0.25,
                     gravity: 200,
-                    baseAngle: Math.atan2(ny, nx),
-                    spreadAngle: Math.PI * 0.5
+                    baseAngle: -Math.PI / 2,
+                    spreadAngle: Math.PI * 0.7
                 }
             );
             break;
