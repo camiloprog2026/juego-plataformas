@@ -66,7 +66,6 @@ function overlaps(a, b) {
     );
 }
 
-// Resuelve colisión entre el perrito (AABB) y un bloque que puede tener rotación `angle` en grados
 function resolveRotatedBlockCollision(runner, block) {
     const angleDeg = Number(block && block.angle) || 0;
     if (!angleDeg) {
@@ -79,7 +78,6 @@ function resolveRotatedBlockCollision(runner, block) {
     const cos = Math.cos(-rad);
     const sin = Math.sin(-rad);
 
-    // 4 esquinas del runner en espacio del mundo
     const corners = [
         { x: runner.x, y: runner.y },
         { x: runner.x + runner.width, y: runner.y },
@@ -110,7 +108,6 @@ function resolveRotatedBlockCollision(runner, block) {
         return { collided: false, pushX: 0, pushY: 0, normalX: 0, normalY: 0 };
     }
 
-    // Penetración en ejes locales del bloque
     const overlapLeft = maxLX - (-halfW);
     const overlapRight = halfW - minLX;
     const overlapTop = maxLY - (-halfH);
@@ -136,7 +133,6 @@ function resolveRotatedBlockCollision(runner, block) {
         localNormalX = 1;
     }
 
-    // Rotar desplazamiento y normal de vuelta a coordenadas del mundo (+rad)
     const wCos = Math.cos(rad);
     const wSin = Math.sin(rad);
 
@@ -148,35 +144,45 @@ function resolveRotatedBlockCollision(runner, block) {
     return { collided: true, pushX, pushY, normalX, normalY };
 }
 
-function touchesSpringSurface(runner, sp) {
+// Revisa si el perrito toca o cruza la superficie del trampolín (rotado o recto) sin traspasarlo
+function touchesSpringSurface(runner, sp, prevX = runner.x, prevY = runner.y) {
     const angleDeg = Number(sp && sp.angle) || 0;
     const rad = (angleDeg * Math.PI) / 180;
     const cx = sp.x + sp.width / 2;
     const cy = sp.y + sp.height / 2;
 
-    const samplePoints = [
-        { x: runner.x + runner.width * 0.5, y: runner.y + runner.height },
-        { x: runner.x + runner.width * 0.25, y: runner.y + runner.height - 2 },
-        { x: runner.x + runner.width * 0.75, y: runner.y + runner.height - 2 }
-    ];
-
     const cos = Math.cos(-rad);
     const sin = Math.sin(-rad);
-    const halfW = sp.width / 2 + 4;
-    const halfH = sp.height / 2 + 4;
+    const halfW = sp.width / 2 + 6;
+    const halfH = sp.height / 2 + 6;
 
-    for (const pt of samplePoints) {
-        const dx = pt.x - cx;
-        const dy = pt.y - cy;
-        const localX = dx * cos - dy * sin;
-        const localY = dx * sin + dy * cos;
+    // Muestreamos entre la posición anterior y la actual para no atravesar el trampolín en caídas rápidas
+    const steps = 4;
+    for (let s = 0; s <= steps; s++) {
+        const t = s / steps;
+        const rx = prevX + (runner.x - prevX) * t;
+        const ry = prevY + (runner.y - prevY) * t;
 
-        if (
-            Math.abs(localX) <= halfW &&
-            localY >= -halfH &&
-            localY <= halfH + 4
-        ) {
-            return true;
+        const samplePoints = [
+            { x: rx + runner.width * 0.5, y: ry + runner.height },
+            { x: rx + runner.width * 0.2, y: ry + runner.height - 2 },
+            { x: rx + runner.width * 0.8, y: ry + runner.height - 2 },
+            { x: rx + runner.width * 0.5, y: ry + runner.height * 0.65 }
+        ];
+
+        for (const pt of samplePoints) {
+            const dx = pt.x - cx;
+            const dy = pt.y - cy;
+            const localX = dx * cos - dy * sin;
+            const localY = dx * sin + dy * cos;
+
+            if (
+                Math.abs(localX) <= halfW &&
+                localY >= -halfH - 4 &&
+                localY <= halfH + 6
+            ) {
+                return true;
+            }
         }
     }
 
@@ -186,6 +192,8 @@ function touchesSpringSurface(runner, sp) {
 function stepRunner(runner, controls, dt) {
     if (!canvas) return;
 
+    const prevX = runner.x;
+    const prevY = runner.y;
     const breadInertiaMult = runner.hasGem ? 0.92 : 1.0;
 
     if (typeof runner.airJumpCharges !== "number") {
@@ -500,7 +508,6 @@ function stepRunner(runner, controls, dt) {
         }
     }
 
-    // Colisión sólida exacta para bloques inclinados/rotados
     for (const block of allColliders) {
         const angleDeg = Number(block && block.angle) || 0;
         if (!angleDeg) continue;
@@ -512,7 +519,6 @@ function stepRunner(runner, controls, dt) {
         runner.x += hit.pushX;
         runner.y += hit.pushY;
 
-        // Superficie superior / rampa inclinada (normal apunta hacia arriba: normalY < -0.25)
         if (hit.normalY < -0.25) {
             if (runner.vy >= -20) {
                 runner.vy = 0;
@@ -536,8 +542,9 @@ function stepRunner(runner, controls, dt) {
         }
     }
 
+    // Rebote direccional del trampolín y reposicionamiento sobre su superficie para no traspasarlo
     for (const sp of springs) {
-        if (runner.vy >= -20 && touchesSpringSurface(runner, sp)) {
+        if (runner.vy >= -40 && touchesSpringSurface(runner, sp, prevX, prevY)) {
             const bounceVel = sp.bounceForce || 760;
             const angleDeg = Number(sp.angle) || 0;
             const rad = (angleDeg * Math.PI) / 180;
@@ -545,11 +552,29 @@ function stepRunner(runner, controls, dt) {
             const nx = Math.sin(rad);
             const ny = -Math.cos(rad);
 
+            const cx = sp.x + sp.width / 2;
+            const cy = sp.y + sp.height / 2;
+            const cos = Math.cos(-rad);
+            const sin = Math.sin(-rad);
+            const footX = runner.x + runner.width * 0.5;
+            const footY = runner.y + runner.height;
+            const localX = (footX - cx) * cos - (footY - cy) * sin;
+            const surfaceLocalY = -sp.height / 2 - 2;
+
+            // Convertir el punto de apoyo sobre el lomo del trampolín de vuelta a coordenadas del mundo
+            const wCos = Math.cos(rad);
+            const wSin = Math.sin(rad);
+            const worldSurfaceX = cx + localX * wCos - surfaceLocalY * wSin;
+            const worldSurfaceY = cy + localX * wSin + surfaceLocalY * wCos;
+
+            runner.x = worldSurfaceX - runner.width * 0.5;
+            runner.y = worldSurfaceY - runner.height;
+
             runner.vy = ny * bounceVel;
             if (Math.abs(nx) > 0.02) {
                 runner.vx = nx * bounceVel * 0.72;
                 runner.facing = nx > 0 ? 1 : -1;
-                runner.wallJumpLock = 0.1;
+                runner.wallJumpLock = 0.12;
             }
             runner.onGround = false;
             runner.airJumpCharges = 0;
