@@ -71,8 +71,13 @@ function stepRunner(runner, controls, dt) {
 
     const breadInertiaMult = runner.hasGem ? 0.92 : 1.0;
 
+    if (typeof runner.airJumpCharges !== "number") {
+        runner.airJumpCharges = 1;
+    }
+
     if (runner.onGround) {
-        runner.coyoteTimer = 0.1;
+        runner.coyoteTimer = 0.14;
+        runner.airJumpCharges = 1;
         runner.wallTouchReady = false;
         runner.lastWallSide = 0;
         runner.wallCoyoteTimer = 0;
@@ -84,7 +89,7 @@ function stepRunner(runner, controls, dt) {
     }
 
     if (controls.jumpPressed) {
-        runner.jumpBufferTimer = 0.14;
+        runner.jumpBufferTimer = 0.16;
     } else {
         runner.jumpBufferTimer = Math.max(0, runner.jumpBufferTimer - dt);
     }
@@ -112,7 +117,7 @@ function stepRunner(runner, controls, dt) {
             runner.vx += (targetVx - runner.vx) * Math.min(1, 5.5 * dt);
         } else if (controls.dir !== 0) {
             const targetVx = controls.dir * moveSpeed;
-            const accelRate = runner.onGround ? 28 : 15;
+            const accelRate = runner.onGround ? 28 : 16;
             runner.vx += (targetVx - runner.vx) * Math.min(1, accelRate * dt);
         } else if (runner.onGround) {
             runner.vx *= Math.pow(0.001, dt);
@@ -172,13 +177,13 @@ function stepRunner(runner, controls, dt) {
 
             const spec = getBlockMaterialSpec(block);
 
-            if (Math.abs((runner.x + runner.width) - block.x) <= 10) {
+            if (Math.abs((runner.x + runner.width) - block.x) <= 12) {
                 runner.touchingWall = 1;
                 runner.wallMaterial = spec.id;
                 runner.wallBlockSpec = spec;
                 break;
             }
-            if (Math.abs(runner.x - (block.x + block.width)) <= 10) {
+            if (Math.abs(runner.x - (block.x + block.width)) <= 12) {
                 runner.touchingWall = -1;
                 runner.wallMaterial = spec.id;
                 runner.wallBlockSpec = spec;
@@ -193,8 +198,9 @@ function stepRunner(runner, controls, dt) {
 
     if (!runner.onGround && runner.touchingWall !== 0 && !isIceWallNoClimb) {
         runner.lastWallSide = runner.touchingWall;
-        runner.wallCoyoteTimer = 0.35;
+        runner.wallCoyoteTimer = 0.45;
         runner.wallTouchReady = true;
+        runner.airJumpCharges = 1;
     } else if (runner.touchingWall === 0 && runner.wallCoyoteTimer === 0) {
         runner.wallTouchReady = false;
     }
@@ -219,6 +225,14 @@ function stepRunner(runner, controls, dt) {
         runner.vy > 0 &&
         (holdingIntoWall || isChocolateWall);
 
+    const canWallJumpNow =
+        !runner.onGround &&
+        !isIceWallNoClimb &&
+        wallSpec.canWallJump !== false &&
+        activeWallSide !== 0 &&
+        (runner.touchingWall !== 0 || runner.wallTouchReady || runner.wallCoyoteTimer > 0) &&
+        (runner.wallJumpCooldown || 0) <= 0;
+
     if (runner.jumpBufferTimer > 0 && runner.coyoteTimer > 0) {
         runner.vy = -runner.jumpForce;
         runner.onGround = false;
@@ -242,26 +256,17 @@ function stepRunner(runner, controls, dt) {
                 spreadAngle: Math.PI * 1.1
             }
         );
-    } else if (
-        runner.jumpBufferTimer > 0 &&
-        !runner.onGround &&
-        !isIceWallNoClimb &&
-        wallSpec.canWallJump !== false &&
-        activeWallSide !== 0 &&
-        (runner.wallTouchReady || runner.wallCoyoteTimer > 0) &&
-        runner.vy >= -20 &&
-        (runner.wallJumpCooldown || 0) <= 0
-    ) {
+    } else if (runner.jumpBufferTimer > 0 && canWallJumpNow) {
         const kickDir = controls.dir !== 0 ? controls.dir : -activeWallSide;
-        const jumpVy = isChocolateWall ? 430 : (wallSpec.wallJumpVy || 455) * breadInertiaMult;
-        const jumpVx = pushingAwayFromWall || kickDir === -activeWallSide ? 210 : 165;
+        const jumpVy = isChocolateWall ? 445 : (wallSpec.wallJumpVy || 465) * breadInertiaMult;
+        const jumpVx = pushingAwayFromWall || kickDir === -activeWallSide ? 220 : 175;
 
         runner.vy = -jumpVy;
         runner.vx = kickDir * jumpVx;
         runner.facing = kickDir;
         runner.x += kickDir * 4;
         runner.wallJumpLock = 0.12;
-        runner.wallJumpCooldown = 0.08;
+        runner.wallJumpCooldown = 0.06;
         runner.wallTouchReady = false;
         runner.wallCoyoteTimer = 0;
         runner.jumpBufferTimer = 0;
@@ -279,6 +284,32 @@ function stepRunner(runner, controls, dt) {
                 gravity: 240,
                 baseAngle: -Math.PI / 2,
                 spreadAngle: Math.PI * 0.5
+            }
+        );
+    } else if (runner.jumpBufferTimer > 0 && !runner.onGround && runner.airJumpCharges > 0) {
+        // Impulso en el aire al bajar o caer de un obstáculo hacia el siguiente
+        runner.airJumpCharges -= 1;
+        runner.jumpBufferTimer = 0;
+        runner.standingPlatform = null;
+        runner.vy = -(runner.jumpForce * 0.92) * breadInertiaMult;
+
+        if (controls.dir !== 0) {
+            runner.vx = controls.dir * Math.max(Math.abs(runner.vx), runner.speed * 0.95 * breadInertiaMult);
+            runner.facing = controls.dir;
+        }
+
+        spawnParticles(
+            runner.x + runner.width / 2,
+            runner.y + runner.height,
+            7,
+            {
+                color: "#7dd3fc",
+                minSpeed: 35,
+                maxSpeed: 110,
+                life: 0.25,
+                gravity: 200,
+                baseAngle: Math.PI / 2,
+                spreadAngle: Math.PI * 0.9
             }
         );
     }
@@ -319,6 +350,7 @@ function stepRunner(runner, controls, dt) {
                 } else {
                     runner.vy = 0;
                     runner.onGround = true;
+                    runner.airJumpCharges = 1;
                     runner.contactMaterial = spec.id;
                     runner.contactBlockSpec = spec;
                     if (movingPlatforms.includes(block)) {
@@ -338,6 +370,7 @@ function stepRunner(runner, controls, dt) {
             runner.y = sp.y - runner.height;
             runner.vy = -bounceVel;
             runner.onGround = false;
+            runner.airJumpCharges = 1;
             runner.standingPlatform = null;
         }
     }
