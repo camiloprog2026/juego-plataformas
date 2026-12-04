@@ -14,7 +14,7 @@ function isTypingInInput() {
 }
 
 window.addEventListener("keydown", (e) => {
-    if (anyModalOpen()) return;
+    if (typeof anyModalOpen === "function" && anyModalOpen()) return;
     if (isTypingInInput()) return;
 
     const key = e.key.toLowerCase();
@@ -399,10 +399,10 @@ function updateRunnerAnimation(runner, dt, moveSpeedPxPerSec) {
     }
 }
 
-let lastTime = performance.now();
+window.lastTime = performance.now();
 
 function update(dt) {
-    if (anyModalOpen() || editorActive) return;
+    if ((typeof anyModalOpen === "function" && anyModalOpen()) || editorActive) return;
 
     roundTime += dt;
     if (typeof roundGraceTimer === "number" && roundGraceTimer > 0) {
