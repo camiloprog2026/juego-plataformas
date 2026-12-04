@@ -550,6 +550,7 @@ function drawEditorPreviewOverlay() {
     }
     ctx.restore();
 }
+
 if (typeof window.drawDogThemedBackground !== "function") {
     window.drawDogThemedBackground = function fallbackDogBackground(targetCtx, targetCanvas) {
         if (!targetCtx || !targetCanvas) return;
@@ -560,8 +561,13 @@ if (typeof window.drawDogThemedBackground !== "function") {
         targetCtx.fillRect(0, 0, targetCanvas.width, targetCanvas.height);
     };
 }
+
 function draw() {
     if (!ctx || !canvas) return;
+    if (typeof fpsFrameCount === "number") {
+        fpsFrameCount += 1;
+    }
+
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     drawDogThemedBackground(
         ctx,
@@ -615,10 +621,15 @@ function draw() {
     ctx.globalAlpha = 1;
 
     for (const remote of remotePlayers.values()) {
+        if (typeof shouldRenderRemotePlayer === "function" && !shouldRenderRemotePlayer(remote)) continue;
+        const alpha = typeof getRemotePlayerAlpha === "function" ? getRemotePlayerAlpha(remote) : 1;
+        ctx.save();
+        ctx.globalAlpha = alpha;
         drawDogRunner(remote);
+        ctx.restore();
     }
-    drawDogRunner(player);
 
+    drawDogRunner(player);
     drawEditorPreviewOverlay();
 
     const timeText =
@@ -633,4 +644,8 @@ function draw() {
         14,
         24
     );
+
+    if (typeof window.drawCanvasCommandsHud === "function") {
+        window.drawCanvasCommandsHud(ctx, canvas);
+    }
 }
