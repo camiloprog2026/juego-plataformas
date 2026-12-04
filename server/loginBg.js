@@ -119,8 +119,8 @@
     }
 
     let prev = performance.now();
-    function loop(now) {
-        const dt = Math.min(0.05, (now - prev) / 1000);
+    function loop(now = performance.now()) {
+        const dt = Math.min(0.05, Math.max(0, (now - prev) / 1000));
         prev = now;
 
         if (authModal.classList.contains("open")) {
@@ -195,11 +195,13 @@
     requestAnimationFrame(loop);
 })();
 
-function frame(now) {
-    const dt = Math.min(0.05, (now - lastTime) / 1000);
+let lastTime = performance.now();
+
+function frame(now = performance.now()) {
+    const dt = Math.min(0.05, Math.max(0, (now - lastTime) / 1000));
     lastTime = now;
-    update(dt);
-    draw();
+    if (typeof update === "function") update(dt);
+    if (typeof draw === "function") draw();
     requestAnimationFrame(frame);
 }
 
