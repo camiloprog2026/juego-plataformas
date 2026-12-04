@@ -38,6 +38,8 @@ const MIME_TYPES = {
     ".js": "application/javascript; charset=utf-8",
     ".css": "text/css; charset=utf-8",
     ".json": "application/json; charset=utf-8",
+    ".txt": "text/plain; charset=utf-8",
+    ".xml": "application/xml; charset=utf-8",
     ".png": "image/png",
     ".jpg": "image/jpeg",
     ".svg": "image/svg+xml"
@@ -592,9 +594,78 @@ wss.on("connection", (ws) => {
             return;
         }
 
+        if (msg.type === "recover_password") {
+            const username = String(msg.username || "").trim();
+            const newPassword = String(msg.newPassword || "");
+            const secret = String(msg.secret || "").trim().toLowerCase();
+
+            if (!/^[a-zA-Z0-9_-]{3,16}$/.test(username)) {
+                ws.send(
+                    JSON.stringify({
+                        type: "recover_password_result",
+                        ok: false,
+                        error: "Escribe un usuario válido (3 a 16 caracteres)."
+                    })
+                );
+                return;
+            }
+
+            if (newPassword.length < 4) {
+                ws.send(
+                    JSON.stringify({
+                        type: "recover_password_result",
+                        ok: false,
+                        error: "La nueva contraseña debe tener al menos 4 caracteres."
+                    })
+                );
+                return;
+            }
+
+            const found = findAccountByUsername(username);
+            if (!found || !found.acc) {
+                ws.send(
+                    JSON.stringify({
+                        type: "recover_password_result",
+                        ok: false,
+                        error: "No existe ninguna cuenta con ese usuario."
+                    })
+                );
+                return;
+            }
+
+            const acc = found.acc;
+            if (acc.recoveryHash) {
+                if (!secret || !verifyPassword(secret, acc.recoveryHash)) {
+                    ws.send(
+                        JSON.stringify({
+                            type: "recover_password_result",
+                            ok: false,
+                            error: "La palabra clave de recuperación no coincide."
+                        })
+                    );
+                    return;
+                }
+            } else if (secret) {
+                acc.recoveryHash = hashPassword(secret);
+            }
+
+            acc.passwordHash = hashPassword(newPassword);
+            await persistAccount(found.key);
+
+            ws.send(
+                JSON.stringify({
+                    type: "recover_password_result",
+                    ok: true,
+                    message: "Contraseña actualizada. Todo tu progreso se conserva intacto."
+                })
+            );
+            return;
+        }
+
         if (msg.type === "register" || msg.type === "login") {
             const username = String(msg.username || "").trim();
             const password = String(msg.password || "");
+            const recoverySecret = String(msg.recoverySecret || "").trim().toLowerCase();
 
             if (!/^[a-zA-Z0-9_-]{3,16}$/.test(username)) {
                 ws.send(
@@ -636,6 +707,7 @@ wss.on("connection", (ws) => {
                 accountsDb[username] = {
                     username,
                     passwordHash: hashPassword(password),
+                    recoveryHash: recoverySecret ? hashPassword(recoverySecret) : null,
                     color: "#b46535",
                     hat: "none",
                     equippedAccessory: "none",

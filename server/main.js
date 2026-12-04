@@ -462,6 +462,18 @@ const loginBtn = document.getElementById("loginBtn");
 const registerBtn = document.getElementById("registerBtn");
 const guestBtn = document.getElementById("guestBtn");
 
+const toggleRecoverBtn = document.getElementById("toggleRecoverBtn");
+const tfdRecoverBox = document.getElementById("tfdRecoverBox");
+const recoverSecretInput = document.getElementById("recoverSecretInput");
+const recoverNewPasswordInput = document.getElementById("recoverNewPasswordInput");
+const submitRecoverPasswordBtn = document.getElementById("submitRecoverPasswordBtn");
+
+function setAuthMessage(text, isSuccess = false) {
+    if (!authError) return;
+    authError.style.color = isSuccess ? "#86efac" : "#fca5a5";
+    authError.textContent = text || "";
+}
+
 const profileModal = document.getElementById("profileModal");
 const openProfileBtn = document.getElementById("openProfileBtn");
 const closeProfileBtn = document.getElementById("closeProfileBtn");
@@ -533,13 +545,12 @@ const closeNequiAdminBtn = document.getElementById("closeNequiAdminBtn");
 
 let pendingNequiOrdersState = [];
 
-
-
 let currentRoom = "sala-1";
 let currentGuideId = null;
 let netStatus = "Conectando...";
 let socket = null;
 let pseudoFullscreenActive = false;
+
 function isFullscreenMode() {
     return Boolean(document.fullscreenElement === canvasStage || pseudoFullscreenActive);
 }
@@ -766,16 +777,16 @@ function sendAuthRequest(type) {
     const password = authPassword ? authPassword.value : "";
 
     if (!username || !password) {
-        authError.textContent = "Completa usuario y contraseña.";
+        setAuthMessage("Completa usuario y contraseña.", false);
         return;
     }
 
     if (!socket || socket.readyState !== WebSocket.OPEN) {
-        authError.textContent = "No hay conexión con el servidor WebSocket.";
+        setAuthMessage("No hay conexión con el servidor WebSocket.", false);
         return;
     }
 
-    authError.textContent = "Conectando con cuenta...";
+    setAuthMessage("Conectando con cuenta...", false);
     socket.send(
         JSON.stringify({
             type,
@@ -783,6 +794,42 @@ function sendAuthRequest(type) {
             password
         })
     );
+}
+
+if (toggleRecoverBtn && tfdRecoverBox) {
+    toggleRecoverBtn.addEventListener("click", () => {
+        const isOpen = tfdRecoverBox.style.display === "flex";
+        tfdRecoverBox.style.display = isOpen ? "none" : "flex";
+        setAuthMessage("", false);
+    });
+}
+
+if (submitRecoverPasswordBtn) {
+    submitRecoverPasswordBtn.addEventListener("click", () => {
+        const username = authUsername ? authUsername.value.trim() : "";
+        const secret = recoverSecretInput ? recoverSecretInput.value.trim() : "";
+        const newPassword = recoverNewPasswordInput ? recoverNewPasswordInput.value : "";
+
+        if (!username || !newPassword || newPassword.length < 4) {
+            setAuthMessage("Escribe tu usuario y una nueva contraseña (mínimo 4 caracteres).", false);
+            return;
+        }
+
+        if (!socket || socket.readyState !== WebSocket.OPEN) {
+            setAuthMessage("No hay conexión con el servidor WebSocket.", false);
+            return;
+        }
+
+        setAuthMessage("Actualizando contraseña...", false);
+        socket.send(
+            JSON.stringify({
+                type: "recover_password",
+                username,
+                secret,
+                newPassword
+            })
+        );
+    });
 }
 
 if (loginBtn) {
@@ -799,14 +846,16 @@ if (guestBtn && authModal) {
             Boolean(loggedInAccount),
             "Entraste como invitado. No se abrió ninguna cuenta ni se guardará progreso en cuentas."
         );
-        if (authError) authError.textContent = "";
+        setAuthMessage("", false);
+        if (tfdRecoverBox) tfdRecoverBox.style.display = "none";
         authModal.classList.remove("open");
     });
 }
 
 if (openAccountBtn && authModal) {
     openAccountBtn.addEventListener("click", () => {
-        if (authError) authError.textContent = "";
+        setAuthMessage("", false);
+        if (tfdRecoverBox) tfdRecoverBox.style.display = "none";
         if (authUsername) authUsername.value = loggedInAccount || "";
         if (authPassword) authPassword.value = "";
         authModal.classList.add("open");
@@ -818,7 +867,10 @@ function performLogout() {
     if (profileModal) profileModal.classList.remove("open");
     if (authUsername) authUsername.value = "";
     if (authPassword) authPassword.value = "";
-    if (authError) authError.textContent = "";
+    if (recoverSecretInput) recoverSecretInput.value = "";
+    if (recoverNewPasswordInput) recoverNewPasswordInput.value = "";
+    if (tfdRecoverBox) tfdRecoverBox.style.display = "none";
+    setAuthMessage("", false);
     if (authModal) authModal.classList.add("open");
 }
 
@@ -1576,8 +1628,6 @@ function respawnPlayer(reason = "¡Golpe en zona de peligro! Volviste al inicio.
     statusMessage = reason;
 }
 
-
-
 loadClansCache();
 syncPlayerClanFromRegistry();
 loadCustomMapsCache();
@@ -1589,11 +1639,3 @@ renderRoster();
 renderClanModal();
 loadMap(0);
 appendSystemMessage("Bienvenido a la sala. ¡Recoge el pan 🥖 y llega a la casita de perros!");
-
-
-
-
-
-
-
-

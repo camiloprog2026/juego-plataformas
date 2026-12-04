@@ -144,16 +144,52 @@ try {
             return;
         }
 
+        if (msg.type === "recover_password_result") {
+            if (!msg.ok) {
+                if (typeof setAuthMessage === "function") {
+                    setAuthMessage(msg.error || "No se pudo cambiar la contraseña.", false);
+                } else if (authError) {
+                    authError.style.color = "#fca5a5";
+                    authError.textContent = msg.error || "No se pudo cambiar la contraseña.";
+                }
+                return;
+            }
+
+            if (typeof setAuthMessage === "function") {
+                setAuthMessage(msg.message || "Contraseña actualizada. Ya puedes iniciar sesión.", true);
+            } else if (authError) {
+                authError.style.color = "#86efac";
+                authError.textContent = msg.message || "Contraseña actualizada. Ya puedes iniciar sesión.";
+            }
+
+            if (authPassword && recoverNewPasswordInput) {
+                authPassword.value = recoverNewPasswordInput.value;
+                recoverNewPasswordInput.value = "";
+            }
+            if (recoverSecretInput) recoverSecretInput.value = "";
+            if (tfdRecoverBox) tfdRecoverBox.style.display = "none";
+            return;
+        }
+
         if (msg.type === "auth_result") {
             syncApprovedMapsFromMessage(msg);
             if (!msg.ok) {
-                if (authError) authError.textContent = msg.error || "No se pudo autenticar.";
+                if (typeof setAuthMessage === "function") {
+                    setAuthMessage(msg.error || "No se pudo autenticar.", false);
+                } else if (authError) {
+                    authError.style.color = "#fca5a5";
+                    authError.textContent = msg.error || "No se pudo autenticar.";
+                }
                 return;
             }
             applyAccountToProfile(msg.account);
             renderPendingNequiOrders(msg.pendingNequiOrders || []);
             renderClanModal();
-            if (authError) authError.textContent = "";
+            if (typeof setAuthMessage === "function") {
+                setAuthMessage("", false);
+            } else if (authError) {
+                authError.textContent = "";
+            }
             if (authModal) authModal.classList.remove("open");
             appendSystemMessage(
                 msg.mode === "register"

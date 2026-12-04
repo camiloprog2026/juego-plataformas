@@ -902,6 +902,23 @@
                     <button id="loginBtn" type="button">Iniciar sesión</button>
                     <button id="registerBtn" type="button">Registrarse</button>
                     <button id="guestBtn" type="button">Jugar como invitado</button>
+                    <button id="toggleRecoverBtn" type="button" class="secondary" style="grid-column: 1 / -1; background: rgba(43, 24, 10, 0.78); border: 1px solid #d97706; color: #fde68a; font-size: 12px;">
+                        ¿Olvidaste tu contraseña?
+                    </button>
+
+                    <div id="tfdRecoverBox" style="display: none; flex-direction: column; gap: 7px; padding-top: 6px; border-top: 1px solid rgba(253, 230, 138, 0.25);">
+                        <label class="field">
+                            Palabra clave (opcional si aún no la configuraste)
+                            <input id="recoverSecretInput" type="text" maxlength="40" placeholder="Ej: miperro" />
+                        </label>
+                        <label class="field">
+                            Nueva contraseña
+                            <input id="recoverNewPasswordInput" type="password" maxlength="64" placeholder="Nueva contraseña (mín. 4)" />
+                        </label>
+                        <button id="submitRecoverPasswordBtn" type="button" style="background: #d97706; border: 2px solid #78350f; color: #fff;">
+                            Cambiar contraseña
+                        </button>
+                    </div>
                 </div>
 
                 <div class="tfd-footer-note">
