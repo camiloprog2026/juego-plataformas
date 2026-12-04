@@ -72,12 +72,16 @@ function stepRunner(runner, controls, dt) {
     const breadInertiaMult = runner.hasGem ? 0.92 : 1.0;
 
     if (typeof runner.airJumpCharges !== "number") {
-        runner.airJumpCharges = 1;
+        runner.airJumpCharges = 0;
+    }
+    if (typeof runner.hasElevatedAirHop !== "boolean") {
+        runner.hasElevatedAirHop = false;
     }
 
     if (runner.onGround) {
         runner.coyoteTimer = 0.14;
-        runner.airJumpCharges = 1;
+        runner.airJumpCharges = 0;
+        runner.hasElevatedAirHop = false;
         runner.wallTouchReady = false;
         runner.lastWallSide = 0;
         runner.wallCoyoteTimer = 0;
@@ -85,6 +89,11 @@ function stepRunner(runner, controls, dt) {
         runner.coyoteTimer = Math.max(0, runner.coyoteTimer - dt);
         if (runner.wallCoyoteTimer > 0) {
             runner.wallCoyoteTimer = Math.max(0, runner.wallCoyoteTimer - dt);
+        }
+        // Permite 1 salto en el aire al ir bajando/cayendo tras salir de un obstáculo en altura
+        if (!runner.hasElevatedAirHop && runner.vy > 60 && runner.y < canvas.height - 95) {
+            runner.airJumpCharges = 1;
+            runner.hasElevatedAirHop = true;
         }
     }
 
@@ -201,6 +210,7 @@ function stepRunner(runner, controls, dt) {
         runner.wallCoyoteTimer = 0.45;
         runner.wallTouchReady = true;
         runner.airJumpCharges = 1;
+        runner.hasElevatedAirHop = true;
     } else if (runner.touchingWall === 0 && runner.wallCoyoteTimer === 0) {
         runner.wallTouchReady = false;
     }
@@ -239,6 +249,7 @@ function stepRunner(runner, controls, dt) {
         runner.standingPlatform = null;
         runner.coyoteTimer = 0;
         runner.jumpBufferTimer = 0;
+        runner.airJumpCharges = 0;
         runner.wallTouchReady = false;
         runner.wallCoyoteTimer = 0;
 
@@ -287,7 +298,6 @@ function stepRunner(runner, controls, dt) {
             }
         );
     } else if (runner.jumpBufferTimer > 0 && !runner.onGround && runner.airJumpCharges > 0) {
-        // Impulso en el aire al bajar o caer de un obstáculo hacia el siguiente
         runner.airJumpCharges -= 1;
         runner.jumpBufferTimer = 0;
         runner.standingPlatform = null;
@@ -350,7 +360,8 @@ function stepRunner(runner, controls, dt) {
                 } else {
                     runner.vy = 0;
                     runner.onGround = true;
-                    runner.airJumpCharges = 1;
+                    runner.airJumpCharges = 0;
+                    runner.hasElevatedAirHop = false;
                     runner.contactMaterial = spec.id;
                     runner.contactBlockSpec = spec;
                     if (movingPlatforms.includes(block)) {
@@ -370,7 +381,8 @@ function stepRunner(runner, controls, dt) {
             runner.y = sp.y - runner.height;
             runner.vy = -bounceVel;
             runner.onGround = false;
-            runner.airJumpCharges = 1;
+            runner.airJumpCharges = 0;
+            runner.hasElevatedAirHop = false;
             runner.standingPlatform = null;
         }
     }
