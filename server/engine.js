@@ -66,6 +66,43 @@ function overlaps(a, b) {
     );
 }
 
+// Verifica si los pies/cuerpo inferior del runner están realmente sobre/tocando la superficie del trampolín rotado
+function touchesSpringSurface(runner, sp) {
+    const angleDeg = Number(sp && sp.angle) || 0;
+    const rad = (angleDeg * Math.PI) / 180;
+    const cx = sp.x + sp.width / 2;
+    const cy = sp.y + sp.height / 2;
+
+    // Puntos de contacto en las patas inferiores del perrito
+    const samplePoints = [
+        { x: runner.x + runner.width * 0.5, y: runner.y + runner.height },
+        { x: runner.x + runner.width * 0.25, y: runner.y + runner.height - 2 },
+        { x: runner.x + runner.width * 0.75, y: runner.y + runner.height - 2 }
+    ];
+
+    const cos = Math.cos(-rad);
+    const sin = Math.sin(-rad);
+    const halfW = sp.width / 2 + 4;
+    const halfH = sp.height / 2 + 4;
+
+    for (const pt of samplePoints) {
+        const dx = pt.x - cx;
+        const dy = pt.y - cy;
+        const localX = dx * cos - dy * sin;
+        const localY = dx * sin + dy * cos;
+
+        if (
+            Math.abs(localX) <= halfW &&
+            localY >= -halfH &&
+            localY <= halfH + 4
+        ) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 function stepRunner(runner, controls, dt) {
     if (!canvas) return;
 
@@ -90,7 +127,6 @@ function stepRunner(runner, controls, dt) {
         if (runner.wallCoyoteTimer > 0) {
             runner.wallCoyoteTimer = Math.max(0, runner.wallCoyoteTimer - dt);
         }
-        // Solo habilita el salto en el aire al bajar desde un obstáculo en altura (no en saltos bajos o desde el suelo)
         if (!runner.hasElevatedAirHop && runner.vy > 80 && runner.y < 220) {
             runner.airJumpCharges = 1;
             runner.hasElevatedAirHop = true;
@@ -376,15 +412,43 @@ function stepRunner(runner, controls, dt) {
         }
     }
 
+    // Rebote direccional del trampolín solo cuando el perrito cae o pisa encima del resorte
     for (const sp of springs) {
-        if (overlaps(runner, sp)) {
+        if (runner.vy >= -20 && touchesSpringSurface(runner, sp)) {
             const bounceVel = sp.bounceForce || 760;
-            runner.y = sp.y - runner.height;
-            runner.vy = -bounceVel;
+            const angleDeg = Number(sp.angle) || 0;
+            const rad = (angleDeg * Math.PI) / 180;
+
+            // Normal de la superficie superior del trampolín (0° => arriba: (0, -1))
+            const nx = Math.sin(rad);
+            const ny = -Math.cos(rad);
+
+            runner.vy = ny * bounceVel;
+            if (Math.abs(nx) > 0.02) {
+                runner.vx = nx * bounceVel * 0.72;
+                runner.facing = nx > 0 ? 1 : -1;
+                runner.wallJumpLock = 0.1;
+            }
             runner.onGround = false;
             runner.airJumpCharges = 0;
             runner.hasElevatedAirHop = false;
             runner.standingPlatform = null;
+
+            spawnParticles(
+                runner.x + runner.width / 2,
+                runner.y + runner.height,
+                8,
+                {
+                    color: "#34d399",
+                    minSpeed: 40,
+                    maxSpeed: 130,
+                    life: 0.25,
+                    gravity: 200,
+                    baseAngle: Math.atan2(ny, nx),
+                    spreadAngle: Math.PI * 0.5
+                }
+            );
+            break;
         }
     }
 
