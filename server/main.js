@@ -400,6 +400,7 @@ let loggedInAccount = null;
 let globalLeaderboard = [];
 let activeShopTab = "breads";
 let currentNequiRef = "";
+let lastWhisperSender = "";
 const profile = createCleanGuestProfile(null);
 
 function isCamiloAdmin() {
@@ -655,6 +656,59 @@ function appendChatMessage(senderName, senderColor, text) {
     line.appendChild(body);
     chatMessages.appendChild(line);
     chatMessages.scrollTop = chatMessages.scrollHeight;
+}
+
+function appendWhisperMessage(senderName, targetName, senderColor, text, isOutgoing = false) {
+    if (!chatMessages) return;
+    const line = document.createElement("div");
+    line.className = "chat-line chat-whisper";
+    line.style.color = "#e879f9";
+
+    const prefix = document.createElement("strong");
+    prefix.textContent = isOutgoing
+        ? `[Susurro → ${targetName}]: `
+        : `[Susurro de ${senderName}]: `;
+    prefix.style.color = senderColor || "#f0abfc";
+
+    const body = document.createElement("span");
+    body.textContent = text;
+
+    line.appendChild(prefix);
+    line.appendChild(body);
+    chatMessages.appendChild(line);
+    chatMessages.scrollTop = chatMessages.scrollHeight;
+}
+
+function sendWhisperCommand(targetName, text) {
+    const cleanTarget = String(targetName || "").trim();
+    const cleanText = String(text || "").trim();
+    if (!cleanTarget || !cleanText) {
+        appendSystemMessage("Uso: /w <usuario> <mensaje> (o /r <mensaje> para responder).");
+        return;
+    }
+
+    if (socket && socket.readyState === WebSocket.OPEN) {
+        socket.send(
+            JSON.stringify({
+                type: "whisper",
+                targetName: cleanTarget,
+                text: cleanText
+            })
+        );
+    } else {
+        appendWhisperMessage(profile.username, cleanTarget, profile.color, cleanText, true);
+    }
+}
+
+function prepareWhisperToUser(targetUsername) {
+    const cleanTarget = String(targetUsername || "").trim();
+    if (!cleanTarget || !chatInput) return;
+    chatInput.value = `/w ${cleanTarget} `;
+    chatInput.focus();
+    const len = chatInput.value.length;
+    try {
+        chatInput.setSelectionRange(len, len);
+    } catch (_) { }
 }
 
 function setPlayerBubble(senderId, text, duration = 4) {
@@ -996,8 +1050,32 @@ if (chatForm && chatInput) {
         const cleanText = chatInput.value.trim();
         if (!cleanText) return;
 
-        if (cleanText.toLowerCase().startsWith("/c ")) {
+        const lowerText = cleanText.toLowerCase();
+
+        if (lowerText.startsWith("/c ")) {
             sendClanChatMessage(cleanText.slice(3));
+            chatInput.value = "";
+            chatInput.blur();
+            return;
+        }
+
+        if (lowerText.startsWith("/w ") || lowerText.startsWith("/susurro ")) {
+            const parts = cleanText.split(/\s+/);
+            const targetUser = parts[1] || "";
+            const whisperBody = cleanText.slice(parts[0].length + 1 + targetUser.length).trim();
+            sendWhisperCommand(targetUser, whisperBody);
+            chatInput.value = "";
+            chatInput.blur();
+            return;
+        }
+
+        if (lowerText.startsWith("/r ")) {
+            const replyBody = cleanText.slice(3).trim();
+            if (!lastWhisperSender) {
+                appendSystemMessage("Nadie te ha susurrado aún para usar /r.");
+            } else {
+                sendWhisperCommand(lastWhisperSender, replyBody);
+            }
             chatInput.value = "";
             chatInput.blur();
             return;
@@ -1538,14 +1616,39 @@ function renderRoster() {
             ? `${clanPrefix}${entry.name}${guideTag} (Tú)`
             : `${clanPrefix}${entry.name}${guideTag}`;
 
+        const rightBox = document.createElement("span");
+        rightBox.style.display = "inline-flex";
+        rightBox.style.alignItems = "center";
+        rightBox.style.gap = "6px";
+
+        if (!entry.isMe) {
+            const whisperBtn = document.createElement("button");
+            whisperBtn.type = "button";
+            whisperBtn.textContent = "💬";
+            whisperBtn.title = `Susurrar a ${entry.name}`;
+            whisperBtn.style.background = "transparent";
+            whisperBtn.style.border = "1px solid rgba(232, 121, 249, 0.35)";
+            whisperBtn.style.borderRadius = "6px";
+            whisperBtn.style.padding = "1px 5px";
+            whisperBtn.style.fontSize = "11px";
+            whisperBtn.style.cursor = "pointer";
+            whisperBtn.style.lineHeight = "1.2";
+            whisperBtn.addEventListener("click", (ev) => {
+                ev.stopPropagation();
+                prepareWhisperToUser(entry.name);
+            });
+            rightBox.appendChild(whisperBtn);
+        }
+
         const firstsSpan = document.createElement("span");
         firstsSpan.className = "roster-firsts";
         firstsSpan.textContent = `${entry.firsts} F`;
+        rightBox.appendChild(firstsSpan);
 
         nameBox.appendChild(dot);
         nameBox.appendChild(label);
         li.appendChild(nameBox);
-        li.appendChild(firstsSpan);
+        li.appendChild(rightBox);
 
         li.addEventListener("click", () => {
             if (entry.isMe) {

@@ -1564,6 +1564,54 @@ wss.on("connection", (ws) => {
                 senderColor: client.state.color,
                 text: cleanText
             });
+        } else if (msg.type === "whisper") {
+            if (typeof msg.text !== "string" || typeof msg.targetName !== "string") return;
+            const targetClean = msg.targetName.trim().toLowerCase();
+            const cleanText = msg.text.trim().slice(0, 180);
+            if (!targetClean || !cleanText) return;
+
+            const senderDisplayName = client.accountUsername || client.state.name || client.id;
+            const senderColor = client.state.color || "#38bdf8";
+
+            let recipientClient = null;
+            for (const c of clients.values()) {
+                if (c.ws.readyState !== WebSocket.OPEN) continue;
+                const accName = (c.accountUsername || "").trim().toLowerCase();
+                const stateName = (c.state && c.state.name ? c.state.name : "").trim().toLowerCase();
+                if (accName === targetClean || stateName === targetClean) {
+                    recipientClient = c;
+                    break;
+                }
+            }
+
+            if (!recipientClient) {
+                ws.send(
+                    JSON.stringify({
+                        type: "whisper_error",
+                        targetName: msg.targetName.trim(),
+                        error: `No se encontró a "${msg.targetName.trim()}" conectado en este momento.`
+                    })
+                );
+                return;
+            }
+
+            const recipientDisplayName =
+                recipientClient.accountUsername || recipientClient.state.name || recipientClient.id;
+
+            const payload = {
+                type: "whisper",
+                senderId: client.id,
+                senderName: senderDisplayName,
+                senderColor,
+                targetId: recipientClient.id,
+                targetName: recipientDisplayName,
+                text: cleanText
+            };
+
+            if (recipientClient.id !== client.id) {
+                recipientClient.ws.send(JSON.stringify(payload));
+            }
+            ws.send(JSON.stringify(payload));
         } else if (msg.type === "player_arrived") {
             const room = getOrCreateRoom(client.room);
             if (room.roundAdvancing) return;

@@ -292,6 +292,20 @@ try {
         } else if (msg.type === "chat") {
             appendChatMessage(msg.senderName, msg.senderColor, msg.text);
             setPlayerBubble(msg.senderId, msg.text, 4);
+        } else if (msg.type === "whisper") {
+            const isOutgoing = msg.senderId === mySocketId;
+            if (!isOutgoing && msg.senderName) {
+                lastWhisperSender = msg.senderName;
+            }
+            appendWhisperMessage(
+                msg.senderName,
+                msg.targetName,
+                msg.senderColor,
+                msg.text,
+                isOutgoing
+            );
+        } else if (msg.type === "whisper_error") {
+            appendSystemMessage(`⚠️ ${msg.error || "No se pudo enviar el susurro."}`);
         } else if (msg.type === "player_arrived") {
             if (Array.isArray(msg.arrivals) && typeof window.setTfmArrivals === "function") {
                 window.setTfmArrivals(msg.arrivals);
