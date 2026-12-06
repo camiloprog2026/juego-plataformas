@@ -66,8 +66,7 @@ function overlaps(a, b) {
     );
 }
 
-// Colisión exacta entre el perrito (AABB) y cualquier bloque o trampolín (recto o rotado con `angle`)
-function resolveOrientedBoxCollision(runner, box) {
+function resolveOrientedBoxCollision(runner, box, extraBottomMargin = 0) {
     const angleDeg = Number(box && box.angle) || 0;
     const rad = (angleDeg * Math.PI) / 180;
     const cx = box.x + box.width / 2;
@@ -78,8 +77,8 @@ function resolveOrientedBoxCollision(runner, box) {
     const corners = [
         { x: runner.x, y: runner.y },
         { x: runner.x + runner.width, y: runner.y },
-        { x: runner.x, y: runner.y + runner.height },
-        { x: runner.x + runner.width, y: runner.y + runner.height }
+        { x: runner.x, y: runner.y + runner.height + extraBottomMargin },
+        { x: runner.x + runner.width, y: runner.y + runner.height + extraBottomMargin }
     ];
 
     let minLX = Infinity;
@@ -149,6 +148,14 @@ function resolveOrientedBoxCollision(runner, box) {
 function stepRunner(runner, controls, dt) {
     if (!canvas) return;
 
+    const wasOnGround = Boolean(runner.onGround);
+    const prevContactSpec = runner.contactBlockSpec || MAP_MATERIALS[runner.contactMaterial] || MAP_MATERIALS.wood;
+    const wasSlidingOnIce =
+        wasOnGround &&
+        prevContactSpec &&
+        prevContactSpec.id === "ice" &&
+        prevContactSpec.friction <= 0.04;
+
     const breadInertiaMult = runner.hasGem ? 0.92 : 1.0;
 
     if (typeof runner.airJumpCharges !== "number") {
@@ -196,13 +203,19 @@ function stepRunner(runner, controls, dt) {
 
     if (runner.wallJumpLock === 0) {
         const moveSpeed = runner.speed * breadInertiaMult * (isChocolateGround ? 0.92 : 1.0);
+        // Velocidad máxima de deslizamiento en hielo estilo Transformice (un poco más de inercia que correr normal)
+        const iceSlideMaxSpeed = moveSpeed * 1.18;
 
-        if (runner.onGround && isIceGround && controls.dir === 0) {
-            runner.vx *= Math.pow(0.08, dt);
-            if (Math.abs(runner.vx) < 3) runner.vx = 0;
-        } else if (runner.onGround && isIceGround) {
-            const targetVx = controls.dir * moveSpeed;
-            runner.vx += (targetVx - runner.vx) * Math.min(1, 5.5 * dt);
+        if (runner.onGround && isIceGround) {
+            if (controls.dir !== 0) {
+                const targetVx = controls.dir * iceSlideMaxSpeed;
+                // Aceleración suave en el hielo sin tirones bruscos
+                runner.vx += (targetVx - runner.vx) * Math.min(1, 3.2 * dt);
+            } else {
+                // Deslizamiento prolongado al soltar teclas, como en Transformice
+                runner.vx *= Math.pow(0.42, dt);
+                if (Math.abs(runner.vx) < 2) runner.vx = 0;
+            }
         } else if (controls.dir !== 0) {
             const targetVx = controls.dir * moveSpeed;
             const accelRate = runner.onGround ? 28 : 16;
@@ -327,6 +340,8 @@ function stepRunner(runner, controls, dt) {
         (runner.touchingWall !== 0 || runner.wallTouchReady || runner.wallCoyoteTimer > 0) &&
         (runner.wallJumpCooldown || 0) <= 0;
 
+    let jumpedThisFrame = false;
+
     if (runner.jumpBufferTimer > 0 && runner.coyoteTimer > 0) {
         runner.vy = -runner.jumpForce;
         runner.onGround = false;
@@ -337,6 +352,7 @@ function stepRunner(runner, controls, dt) {
         runner.hasElevatedAirHop = false;
         runner.wallTouchReady = false;
         runner.wallCoyoteTimer = 0;
+        jumpedThisFrame = true;
 
         spawnParticles(
             runner.x + runner.width / 2,
@@ -367,6 +383,7 @@ function stepRunner(runner, controls, dt) {
         runner.wallCoyoteTimer = 0;
         runner.jumpBufferTimer = 0;
         runner.standingPlatform = null;
+        jumpedThisFrame = true;
 
         spawnParticles(
             runner.x + runner.width / 2,
@@ -387,6 +404,7 @@ function stepRunner(runner, controls, dt) {
         runner.jumpBufferTimer = 0;
         runner.standingPlatform = null;
         runner.vy = -(runner.jumpForce * 0.92) * breadInertiaMult;
+        jumpedThisFrame = true;
 
         if (controls.dir !== 0) {
             runner.vx = controls.dir * Math.max(Math.abs(runner.vx), runner.speed * 0.95 * breadInertiaMult);
@@ -415,7 +433,10 @@ function stepRunner(runner, controls, dt) {
         !isIceWallNoClimb &&
         wallSpec.wallStick;
 
-    if (isChocolateWall && !runner.onGround && runner.touchingWall !== 0 && runner.vy > 0) {
+    // Si se venía deslizando sobre hielo y no saltó, evitamos brinquitos de gravedad al avanzar sobre la superficie
+    if (wasSlidingOnIce && !jumpedThisFrame && runner.vy >= 0) {
+        runner.vy = 0;
+    } else if (isChocolateWall && !runner.onGround && runner.touchingWall !== 0 && runner.vy > 0) {
         const chocSlide = holdingIntoWall ? (wallSpec.wallSlideMaxSpeed || 22) : 78;
         runner.vy = Math.min(runner.vy + runner.gravity * 0.25 * dt, chocSlide);
     } else {
@@ -442,7 +463,7 @@ function stepRunner(runner, controls, dt) {
             const spec = getBlockMaterialSpec(block);
             if (runner.vy >= 0) {
                 runner.y = block.y - runner.height;
-                if (spec.restitution > 0.25 && runner.vy > 180) {
+                if (spec.restitution > 0.25 && runner.vy > 180 && spec.id !== "ice") {
                     runner.vy = -runner.vy * Math.min(1.2, spec.restitution);
                     runner.onGround = false;
                 } else {
@@ -467,10 +488,13 @@ function stepRunner(runner, controls, dt) {
         const angleDeg = Number(block && block.angle) || 0;
         if (!angleDeg) continue;
 
-        const hit = resolveOrientedBoxCollision(runner, block);
+        const spec = getBlockMaterialSpec(block);
+        const isIceBlock = spec.id === "ice" && spec.friction <= 0.04;
+        const margin = wasSlidingOnIce && isIceBlock && !jumpedThisFrame ? 3 : 0;
+
+        const hit = resolveOrientedBoxCollision(runner, block, margin);
         if (!hit.collided) continue;
 
-        const spec = getBlockMaterialSpec(block);
         runner.x += hit.pushX;
         runner.y += hit.pushY;
 
@@ -502,7 +526,6 @@ function stepRunner(runner, controls, dt) {
         const hit = resolveOrientedBoxCollision(runner, sp);
         if (!hit.collided) continue;
 
-        // Empuja suavemente hacia afuera por la cara tocada sin atravesar ni teletransportar al otro lado
         runner.x += hit.pushX;
         runner.y += hit.pushY;
 
@@ -539,7 +562,6 @@ function stepRunner(runner, controls, dt) {
                 }
             );
         } else {
-            // Si toca por abajo o por los lados traseros, frena el avance como superficie sólida sin lanzar ni teletransportar
             if (hit.normalY > 0.25 && runner.vy < 0) runner.vy = 0;
             if (hit.normalX > 0.25 && runner.vx < 0) runner.vx = 0;
             if (hit.normalX < -0.25 && runner.vx > 0) runner.vx = 0;
