@@ -203,16 +203,13 @@ function stepRunner(runner, controls, dt) {
 
     if (runner.wallJumpLock === 0) {
         const moveSpeed = runner.speed * breadInertiaMult * (isChocolateGround ? 0.92 : 1.0);
-        // Velocidad máxima de deslizamiento en hielo estilo Transformice (un poco más de inercia que correr normal)
         const iceSlideMaxSpeed = moveSpeed * 1.18;
 
         if (runner.onGround && isIceGround) {
             if (controls.dir !== 0) {
                 const targetVx = controls.dir * iceSlideMaxSpeed;
-                // Aceleración suave en el hielo sin tirones bruscos
                 runner.vx += (targetVx - runner.vx) * Math.min(1, 3.2 * dt);
             } else {
-                // Deslizamiento prolongado al soltar teclas, como en Transformice
                 runner.vx *= Math.pow(0.42, dt);
                 if (Math.abs(runner.vx) < 2) runner.vx = 0;
             }
@@ -433,8 +430,8 @@ function stepRunner(runner, controls, dt) {
         !isIceWallNoClimb &&
         wallSpec.wallStick;
 
-    // Si se venía deslizando sobre hielo y no saltó, evitamos brinquitos de gravedad al avanzar sobre la superficie
-    if (wasSlidingOnIce && !jumpedThisFrame && runner.vy >= 0) {
+    // Al deslizarse sobre hielo sin saltar, mantenemos vy = 0 para evitar brinquitos tanto al subir como al bajar
+    if (wasSlidingOnIce && !jumpedThisFrame) {
         runner.vy = 0;
     } else if (isChocolateWall && !runner.onGround && runner.touchingWall !== 0 && runner.vy > 0) {
         const chocSlide = holdingIntoWall ? (wallSpec.wallSlideMaxSpeed || 22) : 78;
@@ -452,6 +449,13 @@ function stepRunner(runner, controls, dt) {
     }
 
     runner.y += runner.vy * dt;
+
+    // Si venía deslizando en hielo inclinado y no saltó, bajamos un pequeño margen proporcional al avance horizontal
+    // para que el perrito permanezca pegado a la rampa descendente sin despegarse ni dar brinquitos
+    if (wasSlidingOnIce && !jumpedThisFrame) {
+        runner.y += Math.abs(runner.vx * dt) * 1.15 + 4;
+    }
+
     runner.onGround = false;
     runner.standingPlatform = null;
 
@@ -461,7 +465,7 @@ function stepRunner(runner, controls, dt) {
 
         if (overlaps(runner, block)) {
             const spec = getBlockMaterialSpec(block);
-            if (runner.vy >= 0) {
+            if (runner.vy >= 0 || wasSlidingOnIce) {
                 runner.y = block.y - runner.height;
                 if (spec.restitution > 0.25 && runner.vy > 180 && spec.id !== "ice") {
                     runner.vy = -runner.vy * Math.min(1.2, spec.restitution);
@@ -490,7 +494,7 @@ function stepRunner(runner, controls, dt) {
 
         const spec = getBlockMaterialSpec(block);
         const isIceBlock = spec.id === "ice" && spec.friction <= 0.04;
-        const margin = wasSlidingOnIce && isIceBlock && !jumpedThisFrame ? 3 : 0;
+        const margin = wasSlidingOnIce && isIceBlock && !jumpedThisFrame ? 8 : 0;
 
         const hit = resolveOrientedBoxCollision(runner, block, margin);
         if (!hit.collided) continue;
@@ -498,17 +502,15 @@ function stepRunner(runner, controls, dt) {
         runner.x += hit.pushX;
         runner.y += hit.pushY;
 
-        if (hit.normalY < -0.25) {
-            if (runner.vy >= -20) {
-                runner.vy = 0;
-                runner.onGround = true;
-                runner.airJumpCharges = 0;
-                runner.hasElevatedAirHop = false;
-                runner.contactMaterial = spec.id;
-                runner.contactBlockSpec = spec;
-                if (movingPlatforms.includes(block)) {
-                    runner.standingPlatform = block;
-                }
+        if (hit.normalY < -0.25 || (wasSlidingOnIce && isIceBlock && !jumpedThisFrame)) {
+            runner.vy = 0;
+            runner.onGround = true;
+            runner.airJumpCharges = 0;
+            runner.hasElevatedAirHop = false;
+            runner.contactMaterial = spec.id;
+            runner.contactBlockSpec = spec;
+            if (movingPlatforms.includes(block)) {
+                runner.standingPlatform = block;
             }
         } else if (hit.normalY > 0.25) {
             if (runner.vy < 0) runner.vy = 0;
