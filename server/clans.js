@@ -55,7 +55,6 @@ function loadClansCache() {
     } catch (_) {
         clansRegistry = getDefaultClansSeed();
     }
-    
 }
 
 function saveClansCache() {
@@ -88,8 +87,13 @@ function findClanByMember(username) {
 
 function getMyClan() {
     if (!loggedInAccount) return null;
+    const lowerAcc = String(loggedInAccount).toLowerCase();
     const byId = findClanById(profile.clanId);
-    if (byId && byId.members.some((m) => m.username === loggedInAccount)) {
+    if (
+        byId &&
+        Array.isArray(byId.members) &&
+        byId.members.some((m) => String(m.username || "").toLowerCase() === lowerAcc)
+    ) {
         return byId;
     }
     return findClanByMember(loggedInAccount);
@@ -97,7 +101,10 @@ function getMyClan() {
 
 function getMyClanRole(clanObj = getMyClan()) {
     if (!clanObj || !loggedInAccount) return null;
-    const found = (clanObj.members || []).find((m) => m.username === loggedInAccount);
+    const lowerAcc = String(loggedInAccount).toLowerCase();
+    const found = (clanObj.members || []).find(
+        (m) => String(m.username || "").toLowerCase() === lowerAcc
+    );
     return found ? found.role : null;
 }
 
@@ -324,7 +331,8 @@ function joinClanById(clanId) {
         return { ok: false, error: "Ese clan ya alcanzó el límite de miembros." };
     }
 
-    if (!target.members.some((m) => m.username === loggedInAccount)) {
+    const lowerAcc = String(loggedInAccount).toLowerCase();
+    if (!target.members.some((m) => String(m.username || "").toLowerCase() === lowerAcc)) {
         target.members.push({ username: loggedInAccount, role: "member" });
     }
 
@@ -360,8 +368,11 @@ function leaveOrDisbandClan() {
     const idx = clansRegistry.findIndex((c) => c.id === myClan.id);
     if (idx < 0) return { ok: false, error: "Clan no encontrado." };
 
-    const isLeader = myClan.leader === loggedInAccount;
-    const otherMembers = (myClan.members || []).filter((m) => m.username !== loggedInAccount);
+    const lowerAcc = String(loggedInAccount).toLowerCase();
+    const isLeader = String(myClan.leader || "").toLowerCase() === lowerAcc;
+    const otherMembers = (myClan.members || []).filter(
+        (m) => String(m.username || "").toLowerCase() !== lowerAcc
+    );
 
     if (isLeader && otherMembers.length === 0) {
         clansRegistry.splice(idx, 1);
@@ -399,15 +410,32 @@ function leaveOrDisbandClan() {
 
 function toggleClanMemberRole(targetUsername) {
     const myClan = getMyClan();
-    if (!myClan || myClan.leader !== loggedInAccount) return;
-    if (!targetUsername || targetUsername === loggedInAccount) return;
+    if (!myClan || !loggedInAccount) return;
 
-    const member = (myClan.members || []).find((m) => m.username === targetUsername);
+    const lowerAcc = String(loggedInAccount).toLowerCase();
+    const lowerTarget = String(targetUsername || "").trim().toLowerCase();
+    if (!lowerTarget || lowerTarget === lowerAcc) return;
+    if (String(myClan.leader || "").toLowerCase() !== lowerAcc) return;
+
+    const member = (myClan.members || []).find(
+        (m) => String(m.username || "").toLowerCase() === lowerTarget
+    );
     if (!member) return;
 
     member.role = member.role === "officer" ? "member" : "officer";
     saveClansCache();
     renderClanModal();
+
+    if (socket && socket.readyState === WebSocket.OPEN) {
+        socket.send(
+            JSON.stringify({
+                type: "clan_toggle_role",
+                clanId: myClan.id,
+                targetUsername: member.username
+            })
+        );
+    }
+
     broadcastMapSync({
         type: "clan_sync",
         clans: clansRegistry,
@@ -417,23 +445,41 @@ function toggleClanMemberRole(targetUsername) {
 
 function kickClanMember(targetUsername) {
     const myClan = getMyClan();
-    if (!myClan || !targetUsername || targetUsername === loggedInAccount) return;
+    if (!myClan || !loggedInAccount) return;
+
+    const lowerAcc = String(loggedInAccount).toLowerCase();
+    const lowerTarget = String(targetUsername || "").trim().toLowerCase();
+    if (!lowerTarget || lowerTarget === lowerAcc) return;
 
     const myRole = getMyClanRole(myClan);
-    const targetMember = (myClan.members || []).find((m) => m.username === targetUsername);
+    const targetMember = (myClan.members || []).find(
+        (m) => String(m.username || "").toLowerCase() === lowerTarget
+    );
     if (!targetMember) return;
 
     const canKick =
         myRole === "leader" || (myRole === "officer" && targetMember.role === "member");
     if (!canKick) return;
 
-    myClan.members = (myClan.members || []).filter((m) => m.username !== targetUsername);
+    myClan.members = (myClan.members || []).filter(
+        (m) => String(m.username || "").toLowerCase() !== lowerTarget
+    );
     saveClansCache();
     renderClanModal();
+
+    if (socket && socket.readyState === WebSocket.OPEN) {
+        socket.send(
+            JSON.stringify({
+                type: "clan_kick",
+                clanId: myClan.id,
+                targetUsername: targetMember.username
+            })
+        );
+    }
+
     broadcastMapSync({
         type: "clan_sync",
         clans: clansRegistry,
         clanChat: clanChatMessages.slice(-60)
     });
 }
-
