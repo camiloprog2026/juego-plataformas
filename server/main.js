@@ -330,7 +330,10 @@ function createCleanGuestProfile(socketId = null) {
         bestTime: null,
         equippedTitle: "auto",
         clanId: null,
-        clanTag: ""
+        clanTag: "",
+        friends: [],
+        friendRequestsIn: [],
+        friendRequestsOut: []
     };
 }
 
@@ -401,6 +404,7 @@ let globalLeaderboard = [];
 let activeShopTab = "breads";
 let currentNequiRef = "";
 let lastWhisperSender = "";
+let activeFriendsTab = "list";
 const profile = createCleanGuestProfile(null);
 
 function isCamiloAdmin() {
@@ -436,6 +440,7 @@ function saveProfile() {
     renderRoster();
     syncAdminAndEditorUi();
     renderClanModal();
+    renderFriendsModal();
 }
 
 const hudSummary = document.getElementById("hudSummary");
@@ -468,6 +473,313 @@ const tfdRecoverBox = document.getElementById("tfdRecoverBox");
 const recoverSecretInput = document.getElementById("recoverSecretInput");
 const recoverNewPasswordInput = document.getElementById("recoverNewPasswordInput");
 const submitRecoverPasswordBtn = document.getElementById("submitRecoverPasswordBtn");
+
+const openFriendsBtn = document.getElementById("openFriendsBtn");
+const friendsModal = document.getElementById("friendsModal");
+const closeFriendsBtn = document.getElementById("closeFriendsBtn");
+const friendsTabListBtn = document.getElementById("friendsTabListBtn");
+const friendsTabRequestsBtn = document.getElementById("friendsTabRequestsBtn");
+const friendsTabAddBtn = document.getElementById("friendsTabAddBtn");
+const friendsOnlineCount = document.getElementById("friendsOnlineCount");
+const friendsRequestsCount = document.getElementById("friendsRequestsCount");
+const friendsNotice = document.getElementById("friendsNotice");
+const friendsAddBox = document.getElementById("friendsAddBox");
+const friendAddInput = document.getElementById("friendAddInput");
+const friendAddSendBtn = document.getElementById("friendAddSendBtn");
+const friendsListContainer = document.getElementById("friendsListContainer");
+
+function getFriendRelationStatus(username) {
+    if (!username) return "none";
+    const lower = String(username).toLowerCase();
+    if (loggedInAccount && String(loggedInAccount).toLowerCase() === lower) return "self";
+    if ((profile.friends || []).some((f) => String(f.username || f).toLowerCase() === lower)) {
+        return "friend";
+    }
+    if ((profile.friendRequestsOut || []).some((f) => String(f).toLowerCase() === lower)) {
+        return "pending_out";
+    }
+    if ((profile.friendRequestsIn || []).some((f) => String(f).toLowerCase() === lower)) {
+        return "pending_in";
+    }
+    return "none";
+}
+
+function sendFriendRequest(targetUsername) {
+    const clean = String(targetUsername || "").trim();
+    if (!clean) return;
+    if (!loggedInAccount) {
+        if (friendsNotice) {
+            friendsNotice.style.color = "#fca5a5";
+            friendsNotice.textContent = "Inicia sesión con tu cuenta para enviar solicitudes de amistad.";
+        }
+        appendSystemMessage("Inicia sesión con tu cuenta para enviar solicitudes de amistad.");
+        return;
+    }
+    if (socket && socket.readyState === WebSocket.OPEN) {
+        socket.send(JSON.stringify({ type: "friend_request", targetUsername: clean }));
+    }
+}
+
+function renderFriendsModal(customNotice = "", isErr = false) {
+    if (!friendsModal) return;
+
+    const friendsArr = Array.isArray(profile.friends) ? profile.friends : [];
+    const reqInArr = Array.isArray(profile.friendRequestsIn) ? profile.friendRequestsIn : [];
+    const onlineCount = friendsArr.filter((f) => f && f.online).length;
+
+    if (friendsOnlineCount) friendsOnlineCount.textContent = String(onlineCount);
+    if (friendsRequestsCount) friendsRequestsCount.textContent = String(reqInArr.length);
+    if (openFriendsBtn) {
+        openFriendsBtn.textContent = reqInArr.length > 0 ? `Amigos (${reqInArr.length})` : "Amigos";
+    }
+
+    if (friendsNotice) {
+        friendsNotice.style.color = isErr ? "#fca5a5" : "#93c5fd";
+        friendsNotice.textContent = customNotice || "";
+    }
+
+    if (friendsTabListBtn) friendsTabListBtn.classList.toggle("active", activeFriendsTab === "list");
+    if (friendsTabRequestsBtn) friendsTabRequestsBtn.classList.toggle("active", activeFriendsTab === "requests");
+    if (friendsTabAddBtn) friendsTabAddBtn.classList.toggle("active", activeFriendsTab === "add");
+    if (friendsTabListBtn) friendsTabListBtn.classList.toggle("secondary", activeFriendsTab !== "list");
+    if (friendsTabRequestsBtn) friendsTabRequestsBtn.classList.toggle("secondary", activeFriendsTab !== "requests");
+    if (friendsTabAddBtn) friendsTabAddBtn.classList.toggle("secondary", activeFriendsTab !== "add");
+
+    if (friendsAddBox) {
+        friendsAddBox.style.display = activeFriendsTab === "add" ? "flex" : "none";
+    }
+
+    if (!friendsListContainer) return;
+    friendsListContainer.innerHTML = "";
+
+    if (!loggedInAccount) {
+        const empty = document.createElement("div");
+        empty.className = "hint";
+        empty.textContent = "Inicia sesión con tu cuenta para ver y administrar tu lista de amigos.";
+        friendsListContainer.appendChild(empty);
+        return;
+    }
+
+    if (activeFriendsTab === "requests") {
+        if (reqInArr.length === 0) {
+            const empty = document.createElement("div");
+            empty.className = "hint";
+            empty.textContent = "No tienes solicitudes de amistad pendientes.";
+            friendsListContainer.appendChild(empty);
+            return;
+        }
+
+        for (const reqName of reqInArr) {
+            const row = document.createElement("div");
+            row.className = "friend-row is-online";
+
+            const nameSpan = document.createElement("span");
+            nameSpan.style.fontWeight = "700";
+            nameSpan.textContent = reqName;
+
+            const actions = document.createElement("div");
+            actions.style.display = "flex";
+            actions.style.gap = "6px";
+
+            const acceptBtn = document.createElement("button");
+            acceptBtn.type = "button";
+            acceptBtn.className = "approve-btn";
+            acceptBtn.textContent = "Aceptar";
+            acceptBtn.addEventListener("click", () => {
+                if (socket && socket.readyState === WebSocket.OPEN) {
+                    socket.send(JSON.stringify({ type: "friend_respond", requesterUsername: reqName, accept: true }));
+                }
+            });
+
+            const rejectBtn = document.createElement("button");
+            rejectBtn.type = "button";
+            rejectBtn.className = "reject-btn";
+            rejectBtn.textContent = "Rechazar";
+            rejectBtn.addEventListener("click", () => {
+                if (socket && socket.readyState === WebSocket.OPEN) {
+                    socket.send(JSON.stringify({ type: "friend_respond", requesterUsername: reqName, accept: false }));
+                }
+            });
+
+            actions.appendChild(acceptBtn);
+            actions.appendChild(rejectBtn);
+            row.appendChild(nameSpan);
+            row.appendChild(actions);
+            friendsListContainer.appendChild(row);
+        }
+        return;
+    }
+
+    if (activeFriendsTab === "add") {
+        const hint = document.createElement("div");
+        hint.className = "hint";
+        hint.style.textAlign = "left";
+        hint.textContent = "También puedes pulsar el botón + junto al nombre de un jugador en la lista de la sala.";
+        friendsListContainer.appendChild(hint);
+        return;
+    }
+
+    if (friendsArr.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "hint";
+        empty.textContent = "Aún no tienes amigos agregados. Usa el botón + en la sala o la pestaña Agregar.";
+        friendsListContainer.appendChild(empty);
+        return;
+    }
+
+    for (const f of friendsArr) {
+        const isOnline = Boolean(f && f.online);
+        const row = document.createElement("div");
+        row.className = `friend-row ${isOnline ? "is-online" : "is-offline"}`;
+
+        const left = document.createElement("div");
+        left.style.display = "flex";
+        left.style.alignItems = "center";
+        left.style.gap = "8px";
+        left.style.minWidth = "0";
+
+        const dot = document.createElement("span");
+        dot.className = `friend-status-dot ${isOnline ? "online" : "offline"}`;
+
+        const textWrap = document.createElement("div");
+        textWrap.style.display = "flex";
+        textWrap.style.flexDirection = "column";
+        textWrap.style.minWidth = "0";
+
+        const titleLine = document.createElement("div");
+        titleLine.style.display = "flex";
+        titleLine.style.alignItems = "center";
+        titleLine.style.gap = "6px";
+        titleLine.style.fontWeight = "700";
+
+        const tagPrefix = f.clanTag ? `[${f.clanTag}] ` : "";
+        const nameEl = document.createElement("span");
+        nameEl.textContent = `${tagPrefix}${f.username}`;
+
+        const badgeEl = document.createElement("span");
+        badgeEl.className = isOnline ? "friend-badge-on" : "friend-badge-off";
+        badgeEl.textContent = isOnline ? "ON" : "OFF";
+
+        titleLine.appendChild(nameEl);
+        titleLine.appendChild(badgeEl);
+
+        const subEl = document.createElement("span");
+        subEl.style.fontSize = "11px";
+        subEl.style.color = isOnline ? "#93c5fd" : "#64748b";
+        subEl.textContent = isOnline
+            ? `En línea • ${f.room || "sala-1"}`
+            : "Desconectado";
+
+        textWrap.appendChild(titleLine);
+        textWrap.appendChild(subEl);
+
+        left.appendChild(dot);
+        left.appendChild(textWrap);
+
+        const actions = document.createElement("div");
+        actions.style.display = "flex";
+        actions.style.gap = "5px";
+        actions.style.flexShrink = "0";
+
+        if (isOnline) {
+            const msgBtn = document.createElement("button");
+            msgBtn.type = "button";
+            msgBtn.textContent = "💬";
+            msgBtn.title = `Susurrar a ${f.username}`;
+            msgBtn.style.padding = "4px 8px";
+            msgBtn.addEventListener("click", () => {
+                if (friendsModal) friendsModal.classList.remove("open");
+                prepareWhisperToUser(f.username);
+            });
+            actions.appendChild(msgBtn);
+
+            if (f.room && f.room !== currentRoom) {
+                const joinBtn = document.createElement("button");
+                joinBtn.type = "button";
+                joinBtn.textContent = "Ir";
+                joinBtn.title = `Unirse a ${f.room}`;
+                joinBtn.style.padding = "4px 8px";
+                joinBtn.style.fontSize = "11px";
+                joinBtn.addEventListener("click", () => {
+                    if (friendsModal) friendsModal.classList.remove("open");
+                    requestJoinRoom(f.room);
+                });
+                actions.appendChild(joinBtn);
+            }
+        }
+
+        const rmBtn = document.createElement("button");
+        rmBtn.type = "button";
+        rmBtn.className = "danger";
+        rmBtn.textContent = "✕";
+        rmBtn.title = `Eliminar a ${f.username}`;
+        rmBtn.style.padding = "4px 7px";
+        rmBtn.style.fontSize = "11px";
+        rmBtn.addEventListener("click", () => {
+            if (socket && socket.readyState === WebSocket.OPEN) {
+                socket.send(JSON.stringify({ type: "friend_remove", targetUsername: f.username }));
+            }
+        });
+        actions.appendChild(rmBtn);
+
+        row.appendChild(left);
+        row.appendChild(actions);
+        friendsListContainer.appendChild(row);
+    }
+}
+
+if (openFriendsBtn && friendsModal) {
+    openFriendsBtn.addEventListener("click", () => {
+        if (socket && socket.readyState === WebSocket.OPEN && loggedInAccount) {
+            socket.send(JSON.stringify({ type: "friend_sync" }));
+        }
+        renderFriendsModal();
+        friendsModal.classList.add("open");
+    });
+}
+
+if (closeFriendsBtn && friendsModal) {
+    closeFriendsBtn.addEventListener("click", () => {
+        friendsModal.classList.remove("open");
+    });
+}
+
+if (friendsTabListBtn) {
+    friendsTabListBtn.addEventListener("click", () => {
+        activeFriendsTab = "list";
+        renderFriendsModal();
+    });
+}
+
+if (friendsTabRequestsBtn) {
+    friendsTabRequestsBtn.addEventListener("click", () => {
+        activeFriendsTab = "requests";
+        renderFriendsModal();
+    });
+}
+
+if (friendsTabAddBtn) {
+    friendsTabAddBtn.addEventListener("click", () => {
+        activeFriendsTab = "add";
+        renderFriendsModal();
+        if (friendAddInput) friendAddInput.focus();
+    });
+}
+
+if (friendAddSendBtn && friendAddInput) {
+    friendAddSendBtn.addEventListener("click", () => {
+        const val = friendAddInput.value.trim();
+        if (!val) return;
+        sendFriendRequest(val);
+        friendAddInput.value = "";
+    });
+    friendAddInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+            e.preventDefault();
+            friendAddSendBtn.click();
+        }
+    });
+}
 
 function setAuthMessage(text, isSuccess = false) {
     if (!authError) return;
@@ -747,6 +1059,9 @@ function applyAccountToProfile(acc) {
     profile.breads = Number(acc.breads) || 0;
     profile.gems = Number(acc.gems) || 0;
     profile.bestTime = typeof acc.bestTime === "number" ? acc.bestTime : null;
+    profile.friends = Array.isArray(acc.friends) ? acc.friends : [];
+    profile.friendRequestsIn = Array.isArray(acc.friendRequestsIn) ? acc.friendRequestsIn : [];
+    profile.friendRequestsOut = Array.isArray(acc.friendRequestsOut) ? acc.friendRequestsOut : [];
 
     try {
         const savedRaw = localStorage.getItem(STORAGE_KEY);
@@ -792,6 +1107,9 @@ function resetToCleanGuest(notifyServer = false, systemMsg = null) {
     profile.equippedTitle = clean.equippedTitle;
     profile.clanId = null;
     profile.clanTag = "";
+    profile.friends = [];
+    profile.friendRequestsIn = [];
+    profile.friendRequestsOut = [];
 
     player.name = profile.username;
     player.color = profile.color;
@@ -813,6 +1131,7 @@ function resetToCleanGuest(notifyServer = false, systemMsg = null) {
     renderRoster();
     syncAdminAndEditorUi();
     renderClanModal();
+    renderFriendsModal();
 
     if (notifyServer && socket && socket.readyState === WebSocket.OPEN) {
         socket.send(JSON.stringify({ type: "logout" }));
@@ -1619,7 +1938,7 @@ function renderRoster() {
         const rightBox = document.createElement("span");
         rightBox.style.display = "inline-flex";
         rightBox.style.alignItems = "center";
-        rightBox.style.gap = "6px";
+        rightBox.style.gap = "5px";
 
         if (!entry.isMe) {
             const whisperBtn = document.createElement("button");
@@ -1638,6 +1957,41 @@ function renderRoster() {
                 prepareWhisperToUser(entry.name);
             });
             rightBox.appendChild(whisperBtn);
+
+            if (!entry.isGuest) {
+                const rel = getFriendRelationStatus(entry.name);
+                const addFriendBtn = document.createElement("button");
+                addFriendBtn.type = "button";
+                addFriendBtn.style.borderRadius = "6px";
+                addFriendBtn.style.padding = "1px 6px";
+                addFriendBtn.style.fontSize = "11px";
+                addFriendBtn.style.lineHeight = "1.2";
+
+                if (rel === "friend") {
+                    addFriendBtn.textContent = "✓";
+                    addFriendBtn.title = `${entry.name} ya es tu amigo`;
+                    addFriendBtn.style.background = "rgba(34, 197, 94, 0.2)";
+                    addFriendBtn.style.border = "1px solid rgba(34, 197, 94, 0.5)";
+                    addFriendBtn.style.color = "#4ade80";
+                } else if (rel === "pending_out") {
+                    addFriendBtn.textContent = "⏳";
+                    addFriendBtn.title = `Solicitud enviada a ${entry.name}`;
+                    addFriendBtn.style.background = "rgba(250, 204, 21, 0.16)";
+                    addFriendBtn.style.border = "1px solid rgba(250, 204, 21, 0.45)";
+                    addFriendBtn.style.color = "#facc15";
+                } else {
+                    addFriendBtn.textContent = "+";
+                    addFriendBtn.title = `Agregar a ${entry.name} como amigo`;
+                    addFriendBtn.style.background = "rgba(2, 132, 199, 0.25)";
+                    addFriendBtn.style.border = "1px solid rgba(56, 189, 248, 0.5)";
+                    addFriendBtn.style.color = "#7dd3fc";
+                    addFriendBtn.addEventListener("click", (ev) => {
+                        ev.stopPropagation();
+                        sendFriendRequest(entry.name);
+                    });
+                }
+                rightBox.appendChild(addFriendBtn);
+            }
         }
 
         const firstsSpan = document.createElement("span");
@@ -1740,5 +2094,6 @@ ensureClanModalUi();
 updateHudSummary();
 renderRoster();
 renderClanModal();
+renderFriendsModal();
 loadMap(0);
 appendSystemMessage("Bienvenido a la sala. ¡Recoge el pan 🥖 y llega a la casita de perros!");

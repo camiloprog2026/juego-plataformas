@@ -98,9 +98,93 @@ function findAccountByUsername(username) {
     return null;
 }
 
+function ensureFriendFields(acc) {
+    if (!acc || typeof acc !== "object") return;
+    if (!Array.isArray(acc.friends)) acc.friends = [];
+    if (!Array.isArray(acc.friendRequestsIn)) acc.friendRequestsIn = [];
+    if (!Array.isArray(acc.friendRequestsOut)) acc.friendRequestsOut = [];
+}
+
+function getOnlineUserMap() {
+    const map = new Map();
+    for (const c of clients.values()) {
+        if (c.ws.readyState !== WebSocket.OPEN) continue;
+        if (c.accountUsername) {
+            map.set(String(c.accountUsername).toLowerCase(), {
+                username: c.accountUsername,
+                room: c.room || "sala-1",
+                color: c.state?.color || "#b46535"
+            });
+        }
+    }
+    return map;
+}
+
+function getFriendsPayloadForAccount(acc) {
+    ensureFriendFields(acc);
+    const onlineMap = getOnlineUserMap();
+
+    const friends = acc.friends.map((fname) => {
+        const found = findAccountByUsername(fname);
+        const canonicalName = found ? found.key : fname;
+        const onlineInfo = onlineMap.get(String(canonicalName).toLowerCase());
+        const memberClan = findClanByMember(canonicalName);
+        return {
+            username: canonicalName,
+            online: Boolean(onlineInfo),
+            room: onlineInfo ? onlineInfo.room : null,
+            color: found?.acc?.color || onlineInfo?.color || "#94a3b8",
+            firsts: found?.acc ? Number(found.acc.firsts) || 0 : 0,
+            clanTag: memberClan ? normalizeClanTag(memberClan.tag) : ""
+        };
+    });
+
+    friends.sort((a, b) => {
+        if (a.online !== b.online) return a.online ? -1 : 1;
+        return String(a.username).localeCompare(String(b.username));
+    });
+
+    return {
+        friends,
+        requestsIn: [...acc.friendRequestsIn],
+        requestsOut: [...acc.friendRequestsOut]
+    };
+}
+
+function sendFriendsStateToUser(username, notice = "", isError = false) {
+    const found = findAccountByUsername(username);
+    if (!found || !found.acc) return;
+    ensureFriendFields(found.acc);
+    const payload = {
+        type: "friends_state",
+        ...getFriendsPayloadForAccount(found.acc),
+        notice,
+        isError
+    };
+    const raw = JSON.stringify(payload);
+    for (const c of clients.values()) {
+        if (
+            c.ws.readyState === WebSocket.OPEN &&
+            c.accountUsername &&
+            String(c.accountUsername).toLowerCase() === String(found.key).toLowerCase()
+        ) {
+            c.ws.send(raw);
+        }
+    }
+}
+
+function broadcastFriendsPresenceUpdate() {
+    for (const c of clients.values()) {
+        if (c.ws.readyState === WebSocket.OPEN && c.accountUsername) {
+            sendFriendsStateToUser(c.accountUsername);
+        }
+    }
+}
+
 async function persistAccount(username) {
     const found = findAccountByUsername(username);
     if (!found || !found.acc) return;
+    ensureFriendFields(found.acc);
     try {
         await db.saveAccount(found.key, found.acc);
     } catch (err) {
@@ -191,6 +275,7 @@ function verifyPassword(password, storedHash) {
 }
 
 function getPublicAccountData(acc) {
+    ensureFriendFields(acc);
     const memberClan = findClanByMember(acc.username);
     return {
         username: acc.username,
@@ -204,7 +289,8 @@ function getPublicAccountData(acc) {
         gems: Number(acc.gems) || 0,
         bestTime: typeof acc.bestTime === "number" ? acc.bestTime : null,
         clanId: memberClan ? memberClan.id : null,
-        clanTag: memberClan ? normalizeClanTag(memberClan.tag) : ""
+        clanTag: memberClan ? normalizeClanTag(memberClan.tag) : "",
+        ...getFriendsPayloadForAccount(acc)
     };
 }
 
@@ -539,6 +625,10 @@ function joinClientToRoom(client, targetRoomName) {
         },
         client.id
     );
+
+    if (client.accountUsername) {
+        broadcastFriendsPresenceUpdate();
+    }
 }
 
 setInterval(() => {
@@ -716,7 +806,10 @@ wss.on("connection", (ws) => {
                     rounds: 0,
                     breads: 0,
                     gems: 0,
-                    bestTime: null
+                    bestTime: null,
+                    friends: [],
+                    friendRequestsIn: [],
+                    friendRequestsOut: []
                 };
                 await persistAccount(username);
             } else {
@@ -733,11 +826,13 @@ wss.on("connection", (ws) => {
                     );
                     return;
                 }
+                ensureFriendFields(existing);
             }
 
             const activeAccount = findAccountByUsername(username);
             client.accountUsername = activeAccount ? activeAccount.key : username;
             const acc = activeAccount ? activeAccount.acc : accountsDb[username];
+            ensureFriendFields(acc);
             client.state.name = acc.username;
             client.state.color = acc.color || "#b46535";
             client.state.hat = acc.hat || "none";
@@ -762,10 +857,12 @@ wss.on("connection", (ws) => {
                 type: "player_state",
                 player: serializeClientState(client)
             });
+            broadcastFriendsPresenceUpdate();
             return;
         }
 
         if (msg.type === "logout") {
+            const prevUser = client.accountUsername;
             client.accountUsername = null;
             client.state.name = `Perrito_${client.id}`;
             client.state.color = "#b46535";
@@ -776,6 +873,152 @@ wss.on("connection", (ws) => {
                 type: "player_state",
                 player: serializeClientState(client)
             });
+            if (prevUser) {
+                broadcastFriendsPresenceUpdate();
+            }
+            return;
+        }
+
+        if (msg.type === "friend_sync") {
+            if (!client.accountUsername) return;
+            sendFriendsStateToUser(client.accountUsername);
+            return;
+        }
+
+        if (msg.type === "friend_request") {
+            const foundMe = findAccountByUsername(client.accountUsername);
+            if (!client.accountUsername || !foundMe) {
+                ws.send(
+                    JSON.stringify({
+                        type: "friends_state",
+                        notice: "Inicia sesión con tu cuenta para enviar solicitudes de amistad.",
+                        isError: true
+                    })
+                );
+                return;
+            }
+            ensureFriendFields(foundMe.acc);
+
+            const targetRaw = String(msg.targetUsername || "").trim();
+            if (!targetRaw) return;
+
+            if (targetRaw.toLowerCase() === String(foundMe.key).toLowerCase()) {
+                sendFriendsStateToUser(foundMe.key, "No puedes agregarte a ti mismo.", true);
+                return;
+            }
+
+            const foundTarget = findAccountByUsername(targetRaw);
+            if (!foundTarget || !foundTarget.acc) {
+                sendFriendsStateToUser(foundMe.key, `La cuenta "${targetRaw}" no existe.`, true);
+                return;
+            }
+            ensureFriendFields(foundTarget.acc);
+
+            const meLower = String(foundMe.key).toLowerCase();
+            const targetLower = String(foundTarget.key).toLowerCase();
+
+            if (foundMe.acc.friends.some((f) => String(f).toLowerCase() === targetLower)) {
+                sendFriendsStateToUser(foundMe.key, `${foundTarget.key} ya está en tu lista de amigos.`, false);
+                return;
+            }
+
+            if (foundMe.acc.friendRequestsOut.some((f) => String(f).toLowerCase() === targetLower)) {
+                sendFriendsStateToUser(foundMe.key, `Ya enviaste solicitud a ${foundTarget.key}.`, false);
+                return;
+            }
+
+            // Si el otro ya te había enviado solicitud, aceptar automáticamente
+            if (foundMe.acc.friendRequestsIn.some((f) => String(f).toLowerCase() === targetLower)) {
+                foundMe.acc.friendRequestsIn = foundMe.acc.friendRequestsIn.filter(
+                    (f) => String(f).toLowerCase() !== targetLower
+                );
+                foundTarget.acc.friendRequestsOut = foundTarget.acc.friendRequestsOut.filter(
+                    (f) => String(f).toLowerCase() !== meLower
+                );
+                foundMe.acc.friends.push(foundTarget.key);
+                foundTarget.acc.friends.push(foundMe.key);
+                await persistAccount(foundMe.key);
+                await persistAccount(foundTarget.key);
+                sendFriendsStateToUser(foundMe.key, `¡Ahora son amigos con ${foundTarget.key}!`, false);
+                sendFriendsStateToUser(foundTarget.key, `¡${foundMe.key} aceptó tu solicitud de amistad!`, false);
+                return;
+            }
+
+            foundMe.acc.friendRequestsOut.push(foundTarget.key);
+            foundTarget.acc.friendRequestsIn.push(foundMe.key);
+            await persistAccount(foundMe.key);
+            await persistAccount(foundTarget.key);
+
+            sendFriendsStateToUser(foundMe.key, `Solicitud enviada a ${foundTarget.key}.`, false);
+            sendFriendsStateToUser(foundTarget.key, `Nueva solicitud de amistad de ${foundMe.key}.`, false);
+            return;
+        }
+
+        if (msg.type === "friend_respond") {
+            const foundMe = findAccountByUsername(client.accountUsername);
+            if (!client.accountUsername || !foundMe) return;
+            ensureFriendFields(foundMe.acc);
+
+            const requesterRaw = String(msg.requesterUsername || "").trim();
+            const accept = Boolean(msg.accept);
+            if (!requesterRaw) return;
+
+            const reqLower = requesterRaw.toLowerCase();
+            const meLower = String(foundMe.key).toLowerCase();
+
+            foundMe.acc.friendRequestsIn = foundMe.acc.friendRequestsIn.filter(
+                (f) => String(f).toLowerCase() !== reqLower
+            );
+
+            const foundReq = findAccountByUsername(requesterRaw);
+            if (foundReq && foundReq.acc) {
+                ensureFriendFields(foundReq.acc);
+                foundReq.acc.friendRequestsOut = foundReq.acc.friendRequestsOut.filter(
+                    (f) => String(f).toLowerCase() !== meLower
+                );
+            }
+
+            if (accept && foundReq && foundReq.acc) {
+                if (!foundMe.acc.friends.some((f) => String(f).toLowerCase() === reqLower)) {
+                    foundMe.acc.friends.push(foundReq.key);
+                }
+                if (!foundReq.acc.friends.some((f) => String(f).toLowerCase() === meLower)) {
+                    foundReq.acc.friends.push(foundMe.key);
+                }
+                await persistAccount(foundMe.key);
+                await persistAccount(foundReq.key);
+                sendFriendsStateToUser(foundMe.key, `Agregaste a ${foundReq.key} a tu lista de amigos.`, false);
+                sendFriendsStateToUser(foundReq.key, `${foundMe.key} aceptó tu solicitud de amistad.`, false);
+            } else {
+                await persistAccount(foundMe.key);
+                if (foundReq) await persistAccount(foundReq.key);
+                sendFriendsStateToUser(foundMe.key, `Solicitud de ${requesterRaw} rechazada.`, false);
+            }
+            return;
+        }
+
+        if (msg.type === "friend_remove") {
+            const foundMe = findAccountByUsername(client.accountUsername);
+            if (!client.accountUsername || !foundMe) return;
+            ensureFriendFields(foundMe.acc);
+
+            const targetRaw = String(msg.targetUsername || "").trim();
+            if (!targetRaw) return;
+            const targetLower = targetRaw.toLowerCase();
+            const meLower = String(foundMe.key).toLowerCase();
+
+            foundMe.acc.friends = foundMe.acc.friends.filter((f) => String(f).toLowerCase() !== targetLower);
+            await persistAccount(foundMe.key);
+
+            const foundTarget = findAccountByUsername(targetRaw);
+            if (foundTarget && foundTarget.acc) {
+                ensureFriendFields(foundTarget.acc);
+                foundTarget.acc.friends = foundTarget.acc.friends.filter((f) => String(f).toLowerCase() !== meLower);
+                await persistAccount(foundTarget.key);
+                sendFriendsStateToUser(foundTarget.key);
+            }
+
+            sendFriendsStateToUser(foundMe.key, `Eliminaste a ${targetRaw} de tus amigos.`, false);
             return;
         }
 
@@ -1668,12 +1911,6 @@ wss.on("connection", (ws) => {
         } else if (msg.type === "claim_first") {
             const room = getOrCreateRoom(client.room);
             if (room.roundClaimed || (Date.now() - room.roundStartTime) < 1200) {
-                console.log("[WS claim_first ignorado: ronda ya reclamada o en periodo de gracia]", {
-                    room: room.name,
-                    sender: client.id,
-                    winnerId: room.roundWinnerId,
-                    elapsedMs: Date.now() - room.roundStartTime
-                });
                 return;
             }
             room.roundClaimed = true;
@@ -1708,18 +1945,6 @@ wss.on("connection", (ws) => {
                 }
                 await persistAccount(foundWinner.key);
                 winnerAccountPublic = getPublicAccountData(acc);
-                console.log("[WS claim_first acreditado]", {
-                    room: room.name,
-                    account: foundWinner.key,
-                    firsts: `${prevFirsts} -> ${acc.firsts}`,
-                    winTime
-                });
-            } else {
-                console.log("[WS claim_first invitado o cuenta no encontrada]", {
-                    room: room.name,
-                    clientId: client.id,
-                    accountUsername: client.accountUsername
-                });
             }
 
             const activeClients = getRoomClients(room.name);
@@ -1775,8 +2000,13 @@ wss.on("connection", (ws) => {
 
     ws.on("close", () => {
         const leftRoomName = client.room;
+        const leftAccount = client.accountUsername;
         clients.delete(id);
         broadcastToRoom(leftRoomName, { type: "player_left", id }, id);
+
+        if (leftAccount) {
+            broadcastFriendsPresenceUpdate();
+        }
 
         const roomObj = rooms.get(leftRoomName);
         if (roomObj) {

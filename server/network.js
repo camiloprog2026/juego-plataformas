@@ -96,6 +96,18 @@ try {
             renderClanModal();
         }
 
+        if (msg.type === "friends_state") {
+            if (Array.isArray(msg.friends)) profile.friends = msg.friends;
+            if (Array.isArray(msg.requestsIn)) profile.friendRequestsIn = msg.requestsIn;
+            if (Array.isArray(msg.requestsOut)) profile.friendRequestsOut = msg.requestsOut;
+            saveProfile();
+            renderFriendsModal(msg.notice || "", Boolean(msg.isError));
+            if (msg.notice && !msg.isError) {
+                appendSystemMessage(`🐾 ${msg.notice}`);
+            }
+            return;
+        }
+
         if (msg.type === "clan_chat_message" && msg.message) {
             appendClanChatMessage(msg.message.sender, msg.message.tag, msg.message.text);
             return;
@@ -185,6 +197,7 @@ try {
             applyAccountToProfile(msg.account);
             renderPendingNequiOrders(msg.pendingNequiOrders || []);
             renderClanModal();
+            renderFriendsModal();
             if (typeof setAuthMessage === "function") {
                 setAuthMessage("", false);
             } else if (authError) {
