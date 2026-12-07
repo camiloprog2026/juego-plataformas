@@ -950,6 +950,7 @@
             <button id="openProfileBtn" type="button" class="secondary">Perfil</button>
             <button id="openShopBtn" type="button" class="secondary">Tienda</button>
             <button id="openTitlesBtn" type="button" class="secondary">Títulos</button>
+            <button id="openLevelsBtn" type="button" class="secondary">Niveles</button>
             <button id="openRankingBtn" type="button" class="secondary">Ranking</button>
             <button id="openFriendsBtn" type="button" class="secondary">Amigos</button>
             <button id="openNequiAdminBtn" type="button" class="secondary" style="display: none;">Pagos Nequi</button>
@@ -1224,6 +1225,18 @@
         </div>
     </div>
 
+    <!-- Modal de Lista de Niveles (1 a 100) -->
+    <div id="levelsModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="levelsModalTitle">
+        <div class="modal-card" style="max-width: 520px;">
+            <h2 id="levelsModalTitle">Niveles del Juego (1 al 100)</h2>
+            <div id="levelsModalSummary" class="hint" style="text-align: left;"></div>
+            <div id="levelsCatalogList" class="titles-list"></div>
+            <div class="modal-actions">
+                <button id="closeLevelsBtn" type="button" class="secondary">Cerrar</button>
+            </div>
+        </div>
+    </div>
+
     <!-- Modal de Ranking -->
     <div id="rankingModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="rankingTitle">
         <div class="modal-card">
@@ -1241,6 +1254,17 @@
     <div id="inspectModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="inspectName">
         <div class="modal-card">
             <h2 id="inspectName">Jugador</h2>
+
+            <div id="inspectLevelBanner" class="profile-level-banner">
+                <div class="profile-level-left">
+                    <div id="inspectLevelEmblemHost"></div>
+                    <div>
+                        <div id="inspectLevelHeading" class="profile-level-title">Nivel 1 / 100 • Cadete Canino</div>
+                        <div id="inspectLevelSub" class="profile-level-sub">0 Firsts acumulados</div>
+                    </div>
+                </div>
+            </div>
+
             <div class="stats-grid">
                 <div>Tipo: <strong id="inspectAccountType">Invitado</strong></div>
                 <div>Título: <strong id="inspectRankTitle">Novato</strong></div>

@@ -113,13 +113,14 @@ function getLevelTierSpec(level) {
     };
 }
 
-function createLevelEmblemElement(firsts, sizePx = 20) {
-    const info = getLevelInfoFromFirsts(firsts);
-    const tier = info.tier;
+function createLevelEmblemElementForLevel(levelNumber, sizePx = 20, tooltipText = null) {
+    const lvl = Math.max(1, Math.min(MAX_PLAYER_LEVEL, Math.floor(Number(levelNumber) || 1)));
+    const tier = getLevelTierSpec(lvl);
+    const reqFirsts = getRequiredFirstsForLevel(lvl);
 
     const wrap = document.createElement("span");
     wrap.className = "tfd-level-emblem";
-    wrap.title = `Nivel ${info.level} — ${tier.name} (${info.firsts.toLocaleString("es-CO")} Firsts)`;
+    wrap.title = tooltipText || `Nivel ${lvl} — ${tier.name} (${reqFirsts.toLocaleString("es-CO")} Firsts)`;
     wrap.style.width = `${sizePx}px`;
     wrap.style.height = `${sizePx}px`;
     wrap.style.borderColor = tier.border;
@@ -154,14 +155,14 @@ function createLevelEmblemElement(firsts, sizePx = 20) {
     };
 
     if (tier.symbolType === "bars") {
-        const barsCount = info.level <= 3 ? 1 : info.level <= 7 ? 2 : 3;
+        const barsCount = lvl <= 3 ? 1 : lvl <= 7 ? 2 : 3;
         const startY = barsCount === 1 ? 12 : barsCount === 2 ? 9 : 7;
         for (let i = 0; i < barsCount; i++) {
             const y = startY + i * 5;
             addPath(`M5 ${y} H19`);
         }
     } else if (tier.symbolType === "chevron") {
-        const chevrons = info.level < 18 ? 1 : 2;
+        const chevrons = lvl < 18 ? 1 : 2;
         addPath("M6 14 L12 8 L18 14");
         if (chevrons === 2) {
             addPath("M6 19 L12 13 L18 19");
@@ -178,7 +179,6 @@ function createLevelEmblemElement(firsts, sizePx = 20) {
         addPath("M4 17 L6 8 L10.5 12.5 L12 6.5 L13.5 12.5 L18 8 L20 17 Z", "currentColor");
         addPath("M4 19.5 H20");
     } else {
-        // Nivel 100: Leyenda 200K
         addPath("M12 2.5 L20 7 V13.5 C20 18.4 16.6 21.5 12 22.5 C7.4 21.5 4 18.4 4 13.5 V7 Z");
         addPath("M12 7.5 L13.7 11 L17.5 11.5 L14.7 14.2 L15.4 18 L12 16.1 L8.6 18 L9.3 14.2 L6.5 11.5 L10.3 11 Z", "currentColor");
     }
@@ -187,6 +187,16 @@ function createLevelEmblemElement(firsts, sizePx = 20) {
     return wrap;
 }
 
+function createLevelEmblemElement(firsts, sizePx = 20) {
+    const info = getLevelInfoFromFirsts(firsts);
+    const tip = `Nivel ${info.level} — ${info.tier.name} (${info.firsts.toLocaleString("es-CO")} Firsts)`;
+    return createLevelEmblemElementForLevel(info.level, sizePx, tip);
+}
+
+window.MAX_PLAYER_LEVEL = MAX_PLAYER_LEVEL;
+window.FIRSTS_FOR_LEVEL_100 = FIRSTS_FOR_LEVEL_100;
 window.getRequiredFirstsForLevel = getRequiredFirstsForLevel;
 window.getLevelInfoFromFirsts = getLevelInfoFromFirsts;
+window.getLevelTierSpec = getLevelTierSpec;
+window.createLevelEmblemElementForLevel = createLevelEmblemElementForLevel;
 window.createLevelEmblemElement = createLevelEmblemElement;

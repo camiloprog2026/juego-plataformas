@@ -842,6 +842,12 @@ const closeTitlesBtn = document.getElementById("closeTitlesBtn");
 const titlesList = document.getElementById("titlesList");
 const titlesProgressSummary = document.getElementById("titlesProgressSummary");
 
+const openLevelsBtn = document.getElementById("openLevelsBtn");
+const levelsModal = document.getElementById("levelsModal");
+const closeLevelsBtn = document.getElementById("closeLevelsBtn");
+const levelsCatalogList = document.getElementById("levelsCatalogList");
+const levelsModalSummary = document.getElementById("levelsModalSummary");
+
 const rankingModal = document.getElementById("rankingModal");
 const openRankingBtn = document.getElementById("openRankingBtn");
 const closeRankingBtn = document.getElementById("closeRankingBtn");
@@ -863,6 +869,140 @@ let currentGuideId = null;
 let netStatus = "Conectando...";
 let socket = null;
 let pseudoFullscreenActive = false;
+
+function syncInspectLevelBanner(firsts) {
+    const lvlInfo = typeof getLevelInfoFromFirsts === "function"
+        ? getLevelInfoFromFirsts(firsts)
+        : {
+            level: 1,
+            firsts: Number(firsts) || 0,
+            tier: { name: "Cadete Canino", border: "#34d399" }
+        };
+
+    const banner = document.getElementById("inspectLevelBanner");
+    const emblemHost = document.getElementById("inspectLevelEmblemHost");
+    const heading = document.getElementById("inspectLevelHeading");
+    const sub = document.getElementById("inspectLevelSub");
+
+    if (banner) {
+        banner.style.borderColor = lvlInfo.tier.border;
+    }
+    if (emblemHost) {
+        emblemHost.innerHTML = "";
+        if (typeof createLevelEmblemElement === "function") {
+            emblemHost.appendChild(createLevelEmblemElement(firsts, 40));
+        }
+    }
+    if (heading) {
+        heading.textContent = `Nivel ${lvlInfo.level} / 100 • ${lvlInfo.tier.name}`;
+    }
+    if (sub) {
+        sub.textContent = `${lvlInfo.firsts.toLocaleString("es-CO")} Firsts acumulados`;
+    }
+}
+
+function renderLevelsCatalogModal() {
+    if (!levelsCatalogList) return;
+    const myLevelInfo = typeof getLevelInfoFromFirsts === "function"
+        ? getLevelInfoFromFirsts(profile.firsts)
+        : { level: 1, firsts: profile.firsts || 0 };
+
+    if (levelsModalSummary) {
+        levelsModalSummary.textContent = `Niveles del 1 al 100 • Nivel máximo: Nivel 100 (200.000 Firsts) • Tu nivel actual: Nivel ${myLevelInfo.level} (${myLevelInfo.firsts.toLocaleString("es-CO")} Firsts)`;
+    }
+
+    levelsCatalogList.innerHTML = "";
+
+    for (let lvl = 1; lvl <= 100; lvl++) {
+        const reqFirsts = typeof getRequiredFirstsForLevel === "function"
+            ? getRequiredFirstsForLevel(lvl)
+            : 0;
+        const nextReq = lvl < 100 && typeof getRequiredFirstsForLevel === "function"
+            ? getRequiredFirstsForLevel(lvl + 1)
+            : null;
+        const tier = typeof getLevelTierSpec === "function"
+            ? getLevelTierSpec(lvl)
+            : { name: "Cadete Canino" };
+
+        const row = document.createElement("div");
+        row.className = "title-row";
+        if (lvl === myLevelInfo.level) {
+            row.classList.add("current");
+        } else if (myLevelInfo.level > lvl) {
+            row.classList.add("unlocked");
+        }
+        if (lvl === 100) {
+            row.classList.add("mythic");
+        }
+
+        const left = document.createElement("div");
+        left.style.display = "flex";
+        left.style.alignItems = "center";
+        left.style.gap = "10px";
+        left.style.minWidth = "0";
+
+        if (typeof createLevelEmblemElementForLevel === "function") {
+            left.appendChild(createLevelEmblemElementForLevel(lvl, 24));
+        }
+
+        const infoCol = document.createElement("div");
+        infoCol.style.display = "flex";
+        infoCol.style.flexDirection = "column";
+
+        const titleEl = document.createElement("strong");
+        titleEl.textContent = `Nivel ${lvl} — ${tier.name}`;
+
+        const rangeEl = document.createElement("span");
+        rangeEl.className = "shop-item-desc";
+        rangeEl.textContent = nextReq !== null
+            ? `${reqFirsts.toLocaleString("es-CO")} a ${(Math.max(reqFirsts, nextReq - 1)).toLocaleString("es-CO")} Firsts`
+            : "Meta máxima: 200.000 Firsts";
+
+        infoCol.appendChild(titleEl);
+        infoCol.appendChild(rangeEl);
+        left.appendChild(infoCol);
+
+        const right = document.createElement("div");
+        right.style.display = "flex";
+        right.style.alignItems = "center";
+        right.style.gap = "8px";
+        right.style.flexShrink = "0";
+
+        const reqBadge = document.createElement("span");
+        reqBadge.className = "title-req";
+        reqBadge.textContent = `${reqFirsts.toLocaleString("es-CO")} F`;
+
+        const statusBadge = document.createElement("span");
+        statusBadge.className = "title-badge";
+        if (lvl === myLevelInfo.level) {
+            statusBadge.textContent = "Actual";
+        } else if (myLevelInfo.level > lvl) {
+            statusBadge.textContent = "Superado";
+        } else {
+            statusBadge.textContent = "Pendiente";
+        }
+
+        right.appendChild(reqBadge);
+        right.appendChild(statusBadge);
+
+        row.appendChild(left);
+        row.appendChild(right);
+        levelsCatalogList.appendChild(row);
+    }
+}
+
+if (openLevelsBtn && levelsModal) {
+    openLevelsBtn.addEventListener("click", () => {
+        renderLevelsCatalogModal();
+        levelsModal.classList.add("open");
+    });
+}
+
+if (closeLevelsBtn && levelsModal) {
+    closeLevelsBtn.addEventListener("click", () => {
+        levelsModal.classList.remove("open");
+    });
+}
 
 function isFullscreenMode() {
     return Boolean(document.fullscreenElement === canvasStage || pseudoFullscreenActive);
@@ -1851,7 +1991,7 @@ if (canvas) {
                     height: (remote.height || 28) + 40
                 };
                 if (x >= hitBox.x && x <= hitBox.x + hitBox.width && y >= hitBox.y && y <= hitBox.y + hitBox.height) {
-                    openInspectModal({
+                    const inspectedEntry = {
                         name: remote.name,
                         color: remote.color,
                         hat: remote.hat,
@@ -1862,7 +2002,9 @@ if (canvas) {
                         bestTime: remote.bestTime,
                         equippedTitle: remote.equippedTitle,
                         isGuest: !remote.hasAccount
-                    });
+                    };
+                    syncInspectLevelBanner(inspectedEntry.firsts);
+                    openInspectModal(inspectedEntry);
                     return;
                 }
             }
@@ -2053,6 +2195,7 @@ function renderRoster() {
                 if (openProfileBtn) openProfileBtn.click();
                 return;
             }
+            syncInspectLevelBanner(entry.firsts);
             openInspectModal(entry);
         });
 
