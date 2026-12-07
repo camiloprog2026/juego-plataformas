@@ -289,6 +289,44 @@ function drawDogPaw(hipX, hipY, angleRad, legLen, thickness, furColor, pawColor)
     drawDogPawOnContext(ctx, hipX, hipY, angleRad, legLen, thickness, furColor, pawColor);
 }
 
+function drawPlayerNameBadgeWithLevel(targetCtx, runner, cx, nameY, isGuide) {
+    if (!targetCtx) return;
+    const clanTagPrefix = runner.clanTag ? `[${runner.clanTag}] ` : "";
+    const displayName = isGuide
+        ? `🛡️ ${clanTagPrefix}${runner.name}`
+        : `${clanTagPrefix}${runner.name}`;
+
+    targetCtx.save();
+    targetCtx.font = "bold 12px sans-serif";
+    targetCtx.textBaseline = "middle";
+
+    const hasEmblem = typeof drawLevelEmblemOnCanvas === "function";
+    const emblemSize = hasEmblem ? 15 : 0;
+    const gap = hasEmblem ? 5 : 0;
+    const textWidth = targetCtx.measureText(displayName).width;
+    const totalWidth = emblemSize + gap + textWidth;
+    const startX = cx - totalWidth / 2;
+
+    if (hasEmblem) {
+        drawLevelEmblemOnCanvas(
+            targetCtx,
+            startX + emblemSize / 2,
+            nameY,
+            emblemSize,
+            Number(runner.firsts) || 0
+        );
+    }
+
+    targetCtx.textAlign = "left";
+    targetCtx.lineWidth = 3;
+    targetCtx.strokeStyle = "rgba(10, 15, 24, 0.85)";
+    targetCtx.strokeText(displayName, startX + emblemSize + gap, nameY);
+
+    targetCtx.fillStyle = isGuide ? "#7dd3fc" : "#f8fafc";
+    targetCtx.fillText(displayName, startX + emblemSize + gap, nameY);
+    targetCtx.restore();
+}
+
 function renderDogSpriteOnContext(targetCtx, runner, options = {}) {
     if (!targetCtx) return;
     const {
@@ -477,14 +515,9 @@ function renderDogSpriteOnContext(targetCtx, runner, options = {}) {
     const titleY = runner.y - (hasStaminaBar ? 45 : 26);
     const nameY = titleY - 14;
 
+    drawPlayerNameBadgeWithLevel(targetCtx, runner, cx, nameY, isGuide);
+
     targetCtx.textAlign = "center";
-
-    targetCtx.fillStyle = isGuide ? "#7dd3fc" : "#f8fafc";
-    targetCtx.font = "bold 12px sans-serif";
-    const clanTagPrefix = runner.clanTag ? `[${runner.clanTag}] ` : "";
-    const displayName = isGuide ? `🛡️ ${clanTagPrefix}${runner.name}` : `${clanTagPrefix}${runner.name}`;
-    targetCtx.fillText(displayName, cx, nameY);
-
     targetCtx.font = "600 11px sans-serif";
     targetCtx.fillStyle = isMythicTitle(equippedLabel) ? "#fde68a" : "#cbd5e1";
     targetCtx.fillText(`«${equippedLabel}»`, cx, titleY);
