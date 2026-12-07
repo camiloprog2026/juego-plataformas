@@ -1329,6 +1329,45 @@ if (openProfileBtn && profileModal) {
         if (statFirsts) statFirsts.textContent = profile.firsts;
         if (statRounds) statRounds.textContent = profile.rounds;
         if (statBest) statBest.textContent = profile.bestTime ? `${profile.bestTime.toFixed(2)}s` : "--";
+
+        const lvlInfo = typeof getLevelInfoFromFirsts === "function"
+            ? getLevelInfoFromFirsts(profile.firsts)
+            : {
+                level: 1,
+                firsts: profile.firsts || 0,
+                nextLevelFirsts: 25,
+                progressPercent: 0,
+                tier: { name: "Cadete Canino", border: "#34d399" }
+            };
+
+        const emblemHost = document.getElementById("profileLevelEmblemHost");
+        const levelHeading = document.getElementById("profileLevelHeading");
+        const levelSub = document.getElementById("profileLevelSub");
+        const levelBarFill = document.getElementById("profileLevelBarFill");
+        const levelBanner = document.getElementById("profileLevelBanner");
+
+        if (emblemHost) {
+            emblemHost.innerHTML = "";
+            if (typeof createLevelEmblemElement === "function") {
+                emblemHost.appendChild(createLevelEmblemElement(profile.firsts, 42));
+            }
+        }
+        if (levelBanner) {
+            levelBanner.style.borderColor = lvlInfo.tier.border;
+        }
+        if (levelHeading) {
+            levelHeading.textContent = `Nivel ${lvlInfo.level} / 100 • ${lvlInfo.tier.name}`;
+        }
+        if (levelSub) {
+            levelSub.textContent =
+                lvlInfo.level >= 100
+                    ? `Nivel máximo alcanzado (${lvlInfo.firsts.toLocaleString("es-CO")} Firsts)`
+                    : `${lvlInfo.firsts.toLocaleString("es-CO")} / ${lvlInfo.nextLevelFirsts.toLocaleString("es-CO")} Firsts para Nivel ${lvlInfo.level + 1}`;
+        }
+        if (levelBarFill) {
+            levelBarFill.style.width = `${lvlInfo.progressPercent}%`;
+        }
+
         syncSessionButtons();
         profileModal.classList.add("open");
     });
@@ -1927,6 +1966,10 @@ function renderRoster() {
         dot.className = "color-dot";
         dot.style.background = entry.color;
 
+        const levelBadge = typeof createLevelEmblemElement === "function"
+            ? createLevelEmblemElement(entry.firsts, 18)
+            : null;
+
         const guideTag =
             currentMode.id === "guia" && entry.id && entry.id === currentGuideId ? " 🛡️" : "";
         const clanPrefix = entry.clanTag ? `[${entry.clanTag}] ` : "";
@@ -2000,6 +2043,7 @@ function renderRoster() {
         rightBox.appendChild(firstsSpan);
 
         nameBox.appendChild(dot);
+        if (levelBadge) nameBox.appendChild(levelBadge);
         nameBox.appendChild(label);
         li.appendChild(nameBox);
         li.appendChild(rightBox);
