@@ -332,7 +332,7 @@ const server = http.createServer((req, res) => {
             "User-agent: *\nAllow: /\n\nSitemap: https://juego-plataformas.onrender.com/sitemap.xml\n";
         res.writeHead(200, {
             "Content-Type": "text/plain; charset=utf-8",
-            "Cache-Control": "public, max-age=3600"
+            "Cache-Control": "public, max-age=60"
         });
         res.end(robotsContent);
         return;
