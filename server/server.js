@@ -326,6 +326,37 @@ function getLeaderboardData() {
 
 const server = http.createServer((req, res) => {
     const reqPath = (req.url || "/").split("?")[0];
+
+    if (reqPath === "/robots.txt") {
+        const robotsContent =
+            "User-agent: *\nAllow: /\n\nSitemap: https://juego-plataformas.onrender.com/sitemap.xml\n";
+        res.writeHead(200, {
+            "Content-Type": "text/plain; charset=utf-8",
+            "Cache-Control": "public, max-age=3600"
+        });
+        res.end(robotsContent);
+        return;
+    }
+
+    if (reqPath === "/sitemap.xml") {
+        const sitemapContent =
+            `<?xml version="1.0" encoding="UTF-8"?>\n` +
+            `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n` +
+            `  <url>\n` +
+            `    <loc>https://juego-plataformas.onrender.com/</loc>\n` +
+            `    <lastmod>2026-12-08</lastmod>\n` +
+            `    <changefreq>daily</changefreq>\n` +
+            `    <priority>1.0</priority>\n` +
+            `  </url>\n` +
+            `</urlset>\n`;
+        res.writeHead(200, {
+            "Content-Type": "application/xml; charset=utf-8",
+            "Cache-Control": "public, max-age=3600"
+        });
+        res.end(sitemapContent);
+        return;
+    }
+
     const resolvedRoot = path.resolve(__dirname);
     const candidatePath = path.resolve(resolvedRoot, reqPath === "/" ? "index.html" : reqPath.replace(/^\/+/, ""));
 
@@ -927,7 +958,6 @@ wss.on("connection", (ws) => {
                 return;
             }
 
-            // Si el otro ya te había enviado solicitud, aceptar automáticamente
             if (foundMe.acc.friendRequestsIn.some((f) => String(f).toLowerCase() === targetLower)) {
                 foundMe.acc.friendRequestsIn = foundMe.acc.friendRequestsIn.filter(
                     (f) => String(f).toLowerCase() !== targetLower
