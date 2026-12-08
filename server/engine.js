@@ -161,14 +161,10 @@ function stepRunner(runner, controls, dt) {
     if (typeof runner.airJumpCharges !== "number") {
         runner.airJumpCharges = 0;
     }
-    if (typeof runner.hasElevatedAirHop !== "boolean") {
-        runner.hasElevatedAirHop = false;
-    }
 
     if (runner.onGround) {
         runner.coyoteTimer = 0.14;
         runner.airJumpCharges = 0;
-        runner.hasElevatedAirHop = false;
         runner.wallTouchReady = false;
         runner.lastWallSide = 0;
         runner.wallCoyoteTimer = 0;
@@ -323,18 +319,12 @@ function stepRunner(runner, controls, dt) {
         runner.vy > 0 &&
         (holdingIntoWall || isChocolateWall);
 
-    const touchingClimbableWall =
-        !runner.onGround &&
-        runner.touchingWall !== 0 &&
-        !isIceWallNoClimb &&
-        (wallSpec.wallStick || isChocolateWall);
-
     const canWallJumpNow =
         !runner.onGround &&
         !isIceWallNoClimb &&
         wallSpec.canWallJump !== false &&
         activeWallSide !== 0 &&
-        (runner.touchingWall !== 0 || runner.wallCoyoteTimer > 0) &&
+        (runner.touchingWall !== 0 || runner.wallTouchReady || runner.wallCoyoteTimer > 0) &&
         (runner.wallJumpCooldown || 0) <= 0;
 
     let jumpedThisFrame = false;
@@ -345,8 +335,7 @@ function stepRunner(runner, controls, dt) {
         runner.standingPlatform = null;
         runner.coyoteTimer = 0;
         runner.jumpBufferTimer = 0;
-        runner.airJumpCharges = 1; // Solo 1 salto aéreo disponible tras salir del suelo
-        runner.hasElevatedAirHop = false;
+        runner.airJumpCharges = 1;
         runner.wallTouchReady = false;
         runner.wallCoyoteTimer = 0;
         jumpedThisFrame = true;
@@ -366,21 +355,16 @@ function stepRunner(runner, controls, dt) {
             }
         );
     } else if (runner.jumpBufferTimer > 0 && canWallJumpNow) {
-        const wallSide = runner.touchingWall !== 0 ? runner.touchingWall : activeWallSide;
-        const kickDir = controls.dir !== 0 ? controls.dir : -wallSide;
-        const jumpVy = isChocolateWall
-            ? Math.max(490, runner.jumpForce * 0.96)
-            : (wallSpec.wallJumpVy || 465) * breadInertiaMult;
-        const jumpVx = isChocolateWall
-            ? kickDir * 190
-            : (pushingAwayFromWall || kickDir === -wallSide ? 220 : 175);
+        const kickDir = controls.dir !== 0 ? controls.dir : -activeWallSide;
+        const jumpVy = isChocolateWall ? 445 : (wallSpec.wallJumpVy || 465) * breadInertiaMult;
+        const jumpVx = pushingAwayFromWall || kickDir === -activeWallSide ? 220 : 175;
 
         runner.vy = -jumpVy;
         runner.vx = kickDir * jumpVx;
         runner.facing = kickDir;
-        runner.x += kickDir * 5;
-        runner.wallJumpLock = 0.14;
-        runner.wallJumpCooldown = 0.08;
+        runner.x += kickDir * 4;
+        runner.wallJumpLock = 0.12;
+        runner.wallJumpCooldown = 0.06;
         runner.wallTouchReady = false;
         runner.wallCoyoteTimer = 0;
         runner.jumpBufferTimer = 0;
@@ -390,22 +374,22 @@ function stepRunner(runner, controls, dt) {
         spawnParticles(
             runner.x + runner.width / 2,
             runner.y + runner.height / 2,
-            6,
+            5,
             {
-                color: isChocolateWall ? "#92400e" : "#e2e8f0",
+                color: isChocolateWall ? "#78350f" : "#e2e8f0",
                 minSpeed: 30,
-                maxSpeed: 90,
-                life: 0.22,
+                maxSpeed: 85,
+                life: 0.2,
                 gravity: 240,
                 baseAngle: -Math.PI / 2,
                 spreadAngle: Math.PI * 0.5
             }
         );
     } else if (runner.jumpBufferTimer > 0 && !runner.onGround && runner.airJumpCharges > 0) {
-        runner.airJumpCharges = 0; // Consume el único salto aéreo permitido
+        runner.airJumpCharges = 0;
         runner.jumpBufferTimer = 0;
         runner.standingPlatform = null;
-        runner.vy = -(runner.jumpForce * 0.9) * breadInertiaMult;
+        runner.vy = -(runner.jumpForce * 0.92) * breadInertiaMult;
         jumpedThisFrame = true;
 
         if (controls.dir !== 0) {
@@ -429,7 +413,12 @@ function stepRunner(runner, controls, dt) {
         );
     }
 
-    // Al deslizarse sobre hielo sin saltar, mantenemos vy = 0 para evitar brinquitos tanto al subir como al bajar
+    const touchingClimbableWall =
+        !runner.onGround &&
+        runner.touchingWall !== 0 &&
+        !isIceWallNoClimb &&
+        wallSpec.wallStick;
+
     if (wasSlidingOnIce && !jumpedThisFrame) {
         runner.vy = 0;
     } else if (isChocolateWall && !runner.onGround && runner.touchingWall !== 0 && runner.vy > 0) {
@@ -449,8 +438,6 @@ function stepRunner(runner, controls, dt) {
 
     runner.y += runner.vy * dt;
 
-    // Si venía deslizando en hielo inclinado y no saltó, bajamos un pequeño margen proporcional al avance horizontal
-    // para que el perrito permanezca pegado a la rampa descendente sin despegarse ni dar brinquitos
     if (wasSlidingOnIce && !jumpedThisFrame) {
         runner.y += Math.abs(runner.vx * dt) * 1.15 + 4;
     }
@@ -473,7 +460,6 @@ function stepRunner(runner, controls, dt) {
                     runner.vy = 0;
                     runner.onGround = true;
                     runner.airJumpCharges = 0;
-                    runner.hasElevatedAirHop = false;
                     runner.contactMaterial = spec.id;
                     runner.contactBlockSpec = spec;
                     if (movingPlatforms.includes(block)) {
@@ -505,7 +491,6 @@ function stepRunner(runner, controls, dt) {
             runner.vy = 0;
             runner.onGround = true;
             runner.airJumpCharges = 0;
-            runner.hasElevatedAirHop = false;
             runner.contactMaterial = spec.id;
             runner.contactBlockSpec = spec;
             if (movingPlatforms.includes(block)) {
@@ -522,7 +507,6 @@ function stepRunner(runner, controls, dt) {
         }
     }
 
-    // Trampolines tratados como cuerpos sólidos orientados: nunca se traspasan ni teletransportan
     for (const sp of springs) {
         const hit = resolveOrientedBoxCollision(runner, sp);
         if (!hit.collided) continue;
@@ -544,8 +528,7 @@ function stepRunner(runner, controls, dt) {
                 runner.wallJumpLock = 0.1;
             }
             runner.onGround = false;
-            runner.airJumpCharges = 1; // Permite 1 salto aéreo tras rebotar en resorte
-            runner.hasElevatedAirHop = false;
+            runner.airJumpCharges = 0;
             runner.standingPlatform = null;
 
             spawnParticles(
