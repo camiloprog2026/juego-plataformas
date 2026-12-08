@@ -323,12 +323,18 @@ function stepRunner(runner, controls, dt) {
         runner.vy > 0 &&
         (holdingIntoWall || isChocolateWall);
 
+    const touchingClimbableWall =
+        !runner.onGround &&
+        runner.touchingWall !== 0 &&
+        !isIceWallNoClimb &&
+        (wallSpec.wallStick || isChocolateWall);
+
     const canWallJumpNow =
         !runner.onGround &&
         !isIceWallNoClimb &&
         wallSpec.canWallJump !== false &&
         activeWallSide !== 0 &&
-        (runner.touchingWall !== 0 || runner.wallTouchReady || runner.wallCoyoteTimer > 0) &&
+        (runner.touchingWall !== 0 || runner.wallCoyoteTimer > 0) &&
         (runner.wallJumpCooldown || 0) <= 0;
 
     let jumpedThisFrame = false;
@@ -339,7 +345,7 @@ function stepRunner(runner, controls, dt) {
         runner.standingPlatform = null;
         runner.coyoteTimer = 0;
         runner.jumpBufferTimer = 0;
-        runner.airJumpCharges = 1; // Habilita exactamente 1 salto adicional en el aire
+        runner.airJumpCharges = 1; // Solo 1 salto aéreo disponible tras salir del suelo
         runner.hasElevatedAirHop = false;
         runner.wallTouchReady = false;
         runner.wallCoyoteTimer = 0;
@@ -360,32 +366,36 @@ function stepRunner(runner, controls, dt) {
             }
         );
     } else if (runner.jumpBufferTimer > 0 && canWallJumpNow) {
-        const kickDir = controls.dir !== 0 ? controls.dir : -activeWallSide;
-        const jumpVy = isChocolateWall ? 445 : (wallSpec.wallJumpVy || 465) * breadInertiaMult;
-        const jumpVx = pushingAwayFromWall || kickDir === -activeWallSide ? 220 : 175;
+        const wallSide = runner.touchingWall !== 0 ? runner.touchingWall : activeWallSide;
+        const kickDir = controls.dir !== 0 ? controls.dir : -wallSide;
+        const jumpVy = isChocolateWall
+            ? Math.max(490, runner.jumpForce * 0.96)
+            : (wallSpec.wallJumpVy || 465) * breadInertiaMult;
+        const jumpVx = isChocolateWall
+            ? kickDir * 190
+            : (pushingAwayFromWall || kickDir === -wallSide ? 220 : 175);
 
         runner.vy = -jumpVy;
         runner.vx = kickDir * jumpVx;
         runner.facing = kickDir;
-        runner.x += kickDir * 4;
-        runner.wallJumpLock = 0.12;
-        runner.wallJumpCooldown = 0.06;
+        runner.x += kickDir * 5;
+        runner.wallJumpLock = 0.14;
+        runner.wallJumpCooldown = 0.08;
         runner.wallTouchReady = false;
         runner.wallCoyoteTimer = 0;
         runner.jumpBufferTimer = 0;
-        runner.airJumpCharges = 1; // Permite 1 salto en el aire tras un wall-jump
         runner.standingPlatform = null;
         jumpedThisFrame = true;
 
         spawnParticles(
             runner.x + runner.width / 2,
             runner.y + runner.height / 2,
-            5,
+            6,
             {
-                color: isChocolateWall ? "#78350f" : "#e2e8f0",
+                color: isChocolateWall ? "#92400e" : "#e2e8f0",
                 minSpeed: 30,
-                maxSpeed: 85,
-                life: 0.2,
+                maxSpeed: 90,
+                life: 0.22,
                 gravity: 240,
                 baseAngle: -Math.PI / 2,
                 spreadAngle: Math.PI * 0.5
@@ -395,7 +405,7 @@ function stepRunner(runner, controls, dt) {
         runner.airJumpCharges = 0; // Consume el único salto aéreo permitido
         runner.jumpBufferTimer = 0;
         runner.standingPlatform = null;
-        runner.vy = -(runner.jumpForce * 0.92) * breadInertiaMult;
+        runner.vy = -(runner.jumpForce * 0.9) * breadInertiaMult;
         jumpedThisFrame = true;
 
         if (controls.dir !== 0) {
@@ -418,12 +428,6 @@ function stepRunner(runner, controls, dt) {
             }
         );
     }
-
-    const touchingClimbableWall =
-        !runner.onGround &&
-        runner.touchingWall !== 0 &&
-        !isIceWallNoClimb &&
-        wallSpec.wallStick;
 
     // Al deslizarse sobre hielo sin saltar, mantenemos vy = 0 para evitar brinquitos tanto al subir como al bajar
     if (wasSlidingOnIce && !jumpedThisFrame) {
