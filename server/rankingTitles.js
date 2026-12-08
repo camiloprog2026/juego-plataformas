@@ -308,6 +308,10 @@ function renderRankingModal() {
         dot.className = "color-dot";
         dot.style.background = item.color || "#b46535";
 
+        const levelBadge = typeof createLevelEmblemElement === "function"
+            ? createLevelEmblemElement(Number(item.firsts) || 0, 18)
+            : null;
+
         const nameSpan = document.createElement("strong");
         const tagPrefix = item.clanTag ? `[${item.clanTag}] ` : "";
         nameSpan.textContent = item.isMe ? `${tagPrefix}${item.name} (Tú)` : `${tagPrefix}${item.name}`;
@@ -319,6 +323,7 @@ function renderRankingModal() {
 
         left.appendChild(rankSpan);
         left.appendChild(dot);
+        if (levelBadge) left.appendChild(levelBadge);
         left.appendChild(nameSpan);
         left.appendChild(titleSub);
 
@@ -361,6 +366,10 @@ function openInspectModal(targetPlayer) {
     const bestVal = typeof targetPlayer.bestTime === "number" ? targetPlayer.bestTime : null;
     const shownTitle = resolveEquippedTitle(targetPlayer.equippedTitle, firstsVal);
     const clanLabel = targetPlayer.clanTag ? `[${targetPlayer.clanTag}]` : "Sin clan";
+
+    if (typeof syncInspectLevelBanner === "function") {
+        syncInspectLevelBanner(firstsVal);
+    }
 
     if (inspectName) {
         inspectName.textContent = `${targetPlayer.name || "Perrito"} (${clanLabel})`;
