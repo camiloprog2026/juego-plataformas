@@ -177,10 +177,6 @@ function stepRunner(runner, controls, dt) {
         if (runner.wallCoyoteTimer > 0) {
             runner.wallCoyoteTimer = Math.max(0, runner.wallCoyoteTimer - dt);
         }
-        if (!runner.hasElevatedAirHop && runner.vy > 80 && runner.y < 220) {
-            runner.airJumpCharges = 1;
-            runner.hasElevatedAirHop = true;
-        }
     }
 
     if (controls.jumpPressed) {
@@ -303,8 +299,6 @@ function stepRunner(runner, controls, dt) {
         runner.lastWallSide = runner.touchingWall;
         runner.wallCoyoteTimer = 0.45;
         runner.wallTouchReady = true;
-        runner.airJumpCharges = 1;
-        runner.hasElevatedAirHop = true;
     } else if (runner.touchingWall === 0 && runner.wallCoyoteTimer === 0) {
         runner.wallTouchReady = false;
     }
@@ -345,7 +339,7 @@ function stepRunner(runner, controls, dt) {
         runner.standingPlatform = null;
         runner.coyoteTimer = 0;
         runner.jumpBufferTimer = 0;
-        runner.airJumpCharges = 0;
+        runner.airJumpCharges = 1; // Habilita exactamente 1 salto adicional en el aire
         runner.hasElevatedAirHop = false;
         runner.wallTouchReady = false;
         runner.wallCoyoteTimer = 0;
@@ -379,6 +373,7 @@ function stepRunner(runner, controls, dt) {
         runner.wallTouchReady = false;
         runner.wallCoyoteTimer = 0;
         runner.jumpBufferTimer = 0;
+        runner.airJumpCharges = 1; // Permite 1 salto en el aire tras un wall-jump
         runner.standingPlatform = null;
         jumpedThisFrame = true;
 
@@ -397,7 +392,7 @@ function stepRunner(runner, controls, dt) {
             }
         );
     } else if (runner.jumpBufferTimer > 0 && !runner.onGround && runner.airJumpCharges > 0) {
-        runner.airJumpCharges -= 1;
+        runner.airJumpCharges = 0; // Consume el único salto aéreo permitido
         runner.jumpBufferTimer = 0;
         runner.standingPlatform = null;
         runner.vy = -(runner.jumpForce * 0.92) * breadInertiaMult;
@@ -545,7 +540,7 @@ function stepRunner(runner, controls, dt) {
                 runner.wallJumpLock = 0.1;
             }
             runner.onGround = false;
-            runner.airJumpCharges = 0;
+            runner.airJumpCharges = 1; // Permite 1 salto aéreo tras rebotar en resorte
             runner.hasElevatedAirHop = false;
             runner.standingPlatform = null;
 
