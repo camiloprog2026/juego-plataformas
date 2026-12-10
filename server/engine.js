@@ -161,10 +161,14 @@ function stepRunner(runner, controls, dt) {
     if (typeof runner.airJumpCharges !== "number") {
         runner.airJumpCharges = 0;
     }
+    if (typeof runner.hasElevatedAirHop !== "boolean") {
+        runner.hasElevatedAirHop = false;
+    }
 
     if (runner.onGround) {
         runner.coyoteTimer = 0.14;
         runner.airJumpCharges = 0;
+        runner.hasElevatedAirHop = false;
         runner.wallTouchReady = false;
         runner.lastWallSide = 0;
         runner.wallCoyoteTimer = 0;
@@ -172,6 +176,10 @@ function stepRunner(runner, controls, dt) {
         runner.coyoteTimer = Math.max(0, runner.coyoteTimer - dt);
         if (runner.wallCoyoteTimer > 0) {
             runner.wallCoyoteTimer = Math.max(0, runner.wallCoyoteTimer - dt);
+        }
+        if (!runner.hasElevatedAirHop && runner.vy > 80 && runner.y < 220) {
+            runner.airJumpCharges = 1;
+            runner.hasElevatedAirHop = true;
         }
     }
 
@@ -295,6 +303,8 @@ function stepRunner(runner, controls, dt) {
         runner.lastWallSide = runner.touchingWall;
         runner.wallCoyoteTimer = 0.45;
         runner.wallTouchReady = true;
+        runner.airJumpCharges = 1;
+        runner.hasElevatedAirHop = true;
     } else if (runner.touchingWall === 0 && runner.wallCoyoteTimer === 0) {
         runner.wallTouchReady = false;
     }
@@ -335,7 +345,8 @@ function stepRunner(runner, controls, dt) {
         runner.standingPlatform = null;
         runner.coyoteTimer = 0;
         runner.jumpBufferTimer = 0;
-        runner.airJumpCharges = 1;
+        runner.airJumpCharges = 0;
+        runner.hasElevatedAirHop = false;
         runner.wallTouchReady = false;
         runner.wallCoyoteTimer = 0;
         jumpedThisFrame = true;
@@ -386,7 +397,7 @@ function stepRunner(runner, controls, dt) {
             }
         );
     } else if (runner.jumpBufferTimer > 0 && !runner.onGround && runner.airJumpCharges > 0) {
-        runner.airJumpCharges = 0;
+        runner.airJumpCharges -= 1;
         runner.jumpBufferTimer = 0;
         runner.standingPlatform = null;
         runner.vy = -(runner.jumpForce * 0.92) * breadInertiaMult;
@@ -419,6 +430,7 @@ function stepRunner(runner, controls, dt) {
         !isIceWallNoClimb &&
         wallSpec.wallStick;
 
+    // Al deslizarse sobre hielo sin saltar, mantenemos vy = 0 para evitar brinquitos tanto al subir como al bajar
     if (wasSlidingOnIce && !jumpedThisFrame) {
         runner.vy = 0;
     } else if (isChocolateWall && !runner.onGround && runner.touchingWall !== 0 && runner.vy > 0) {
@@ -438,6 +450,8 @@ function stepRunner(runner, controls, dt) {
 
     runner.y += runner.vy * dt;
 
+    // Si venía deslizando en hielo inclinado y no saltó, bajamos un pequeño margen proporcional al avance horizontal
+    // para que el perrito permanezca pegado a la rampa descendente sin despegarse ni dar brinquitos
     if (wasSlidingOnIce && !jumpedThisFrame) {
         runner.y += Math.abs(runner.vx * dt) * 1.15 + 4;
     }
@@ -460,6 +474,7 @@ function stepRunner(runner, controls, dt) {
                     runner.vy = 0;
                     runner.onGround = true;
                     runner.airJumpCharges = 0;
+                    runner.hasElevatedAirHop = false;
                     runner.contactMaterial = spec.id;
                     runner.contactBlockSpec = spec;
                     if (movingPlatforms.includes(block)) {
@@ -491,6 +506,7 @@ function stepRunner(runner, controls, dt) {
             runner.vy = 0;
             runner.onGround = true;
             runner.airJumpCharges = 0;
+            runner.hasElevatedAirHop = false;
             runner.contactMaterial = spec.id;
             runner.contactBlockSpec = spec;
             if (movingPlatforms.includes(block)) {
@@ -507,6 +523,7 @@ function stepRunner(runner, controls, dt) {
         }
     }
 
+    // Trampolines tratados como cuerpos sólidos orientados: nunca se traspasan ni teletransportan
     for (const sp of springs) {
         const hit = resolveOrientedBoxCollision(runner, sp);
         if (!hit.collided) continue;
@@ -529,6 +546,7 @@ function stepRunner(runner, controls, dt) {
             }
             runner.onGround = false;
             runner.airJumpCharges = 0;
+            runner.hasElevatedAirHop = false;
             runner.standingPlatform = null;
 
             spawnParticles(
