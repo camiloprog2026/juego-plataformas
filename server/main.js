@@ -511,6 +511,39 @@ function isCamiloAdmin() {
     return Boolean(loggedInAccount && String(loggedInAccount).trim().toLowerCase() === ADMIN_USERNAME);
 }
 
+function canLoadMaps() {
+    return isCamiloAdmin();
+}
+
+function syncMapLoaderPermissions() {
+    const allowed = canLoadMaps();
+    const mapSelector =
+        document.getElementById("mapSelect") ||
+        document.getElementById("approvedMapSelect") ||
+        document.querySelector("select[id*='map' i]");
+    const loadMapBtn =
+        document.getElementById("loadMapBtn") ||
+        Array.from(document.querySelectorAll("button")).find((btn) =>
+            /cargar mapa/i.test(btn.textContent || "")
+        );
+
+    if (mapSelector) {
+        mapSelector.style.display = allowed ? "" : "none";
+        mapSelector.disabled = !allowed;
+    }
+
+    if (loadMapBtn) {
+        loadMapBtn.style.display = allowed ? "" : "none";
+        loadMapBtn.disabled = !allowed;
+    }
+}
+
+function ensureCanLoadMapOrNotify() {
+    if (canLoadMaps()) return true;
+    appendSystemMessage("Solo el dueño/administrador (camilo) puede seleccionar y cargar mapas.");
+    return false;
+}
+
 function generateNequiReference() {
     const userTag = (loggedInAccount || "INV")
         .toUpperCase()
@@ -539,6 +572,7 @@ function saveProfile() {
     updateHudSummary();
     renderRoster();
     syncAdminAndEditorUi();
+    syncMapLoaderPermissions();
     renderClanModal();
     renderFriendsModal();
 }
@@ -1370,6 +1404,7 @@ function resetToCleanGuest(notifyServer = false, systemMsg = null) {
     updateHudSummary();
     renderRoster();
     syncAdminAndEditorUi();
+    syncMapLoaderPermissions();
     renderClanModal();
     renderFriendsModal();
 
@@ -1517,6 +1552,7 @@ function resetRoomStateForSwitch(nextRoom, guideId = null) {
     }
 
     refreshApprovedMapSelector();
+    syncMapLoaderPermissions();
     updateHudSummary();
     renderRoster();
 }
@@ -2441,8 +2477,10 @@ ensureEditorBarUi();
 ensureTopClansButton();
 ensureClanModalUi();
 updateHudSummary();
+syncMapLoaderPermissions();
 renderRoster();
 renderClanModal();
 renderFriendsModal();
 loadMap(0);
+syncMapLoaderPermissions();
 appendSystemMessage("Bienvenido a la sala. ¡Recoge el pan 🥖 y llega a la casita de perros!");
