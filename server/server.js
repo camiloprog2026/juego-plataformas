@@ -29,8 +29,18 @@ const SHOP_ITEMS = {
     acc_aura_gold: { currency: "breads", price: 8, kind: "accessory", value: "aura_gold", name: "Aura Dorada" },
     color_galaxy_pink: { currency: "gems", price: 10, kind: "color", value: "#ff4ecd", name: "Neón Fucsia" },
     color_lime_volt: { currency: "gems", price: 15, kind: "color", value: "#a3e635", name: "Lima Voltaje" },
+    color_skin_husky: { currency: "gems", price: 20, kind: "color", value: "skin:husky", name: "Piel Husky Ártico" },
+    color_skin_tiger: { currency: "gems", price: 25, kind: "color", value: "skin:tiger", name: "Piel Tigre Fuego" },
+    color_skin_galaxy: { currency: "gems", price: 35, kind: "color", value: "skin:galaxy", name: "Piel Galaxia Cósmica" },
+    color_skin_shadow: { currency: "gems", price: 45, kind: "color", value: "skin:shadow", name: "Piel Sombra Real" },
     hat_halo: { currency: "gems", price: 20, kind: "hat", value: "halo", name: "Halo Celestial" },
-    acc_aura_frost: { currency: "gems", price: 25, kind: "accessory", value: "aura_frost", name: "Aura Escarcha" }
+    hat_demon_horns: { currency: "gems", price: 25, kind: "hat", value: "horns", name: "Cuernos Ígneos" },
+    hat_royal_crown: { currency: "gems", price: 35, kind: "hat", value: "royal_crown", name: "Corona Imperial" },
+    acc_aura_frost: { currency: "gems", price: 25, kind: "accessory", value: "aura_frost", name: "Aura Escarcha" },
+    acc_flames_inferno: { currency: "gems", price: 35, kind: "accessory", value: "flames_inferno", name: "Flamas Infernales 🔥" },
+    acc_flames_blue: { currency: "gems", price: 40, kind: "accessory", value: "flames_blue", name: "Llama Azul Astral 🔥" },
+    acc_sparks_volt: { currency: "gems", price: 30, kind: "accessory", value: "sparks_volt", name: "Chispas de Voltaje ⚡" },
+    acc_star_trail: { currency: "gems", price: 45, kind: "accessory", value: "star_trail", name: "Estela Estelar ✨" }
 };
 
 const MIME_TYPES = {

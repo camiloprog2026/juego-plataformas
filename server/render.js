@@ -204,6 +204,56 @@ function drawDogHouseGoal(box, active) {
     ctx.restore();
 }
 
+function resolveFurStyle(runner) {
+    const rawColor = runner.isClimbing ? "#f4a261" : (runner.color || "#b46535");
+    if (typeof rawColor === "string" && rawColor.startsWith("skin:")) {
+        const skinId = rawColor.slice(5);
+        if (skinId === "husky") {
+            return {
+                mode: "skin",
+                skinId: "husky",
+                baseFill: "#475569",
+                accentFill: "#f8fafc",
+                detailFill: "#1e293b"
+            };
+        }
+        if (skinId === "tiger") {
+            return {
+                mode: "skin",
+                skinId: "tiger",
+                baseFill: "#ea580c",
+                accentFill: "#fef3c7",
+                detailFill: "#291508"
+            };
+        }
+        if (skinId === "galaxy") {
+            return {
+                mode: "skin",
+                skinId: "galaxy",
+                baseFill: "#31105f",
+                accentFill: "#c084fc",
+                detailFill: "#f472b6"
+            };
+        }
+        if (skinId === "shadow") {
+            return {
+                mode: "skin",
+                skinId: "shadow",
+                baseFill: "#18181b",
+                accentFill: "#a855f7",
+                detailFill: "#facc15"
+            };
+        }
+    }
+    return {
+        mode: "solid",
+        skinId: null,
+        baseFill: rawColor,
+        accentFill: rawColor,
+        detailFill: null
+    };
+}
+
 function drawHatOnContext(targetCtx, hat, headCenterX, headCenterY, dir) {
     if (!targetCtx) return;
     if (hat === "crown") {
@@ -212,6 +262,38 @@ function drawHatOnContext(targetCtx, hat, headCenterX, headCenterY, dir) {
         targetCtx.fillRect(headCenterX - 8, headCenterY - 18, 3, 4);
         targetCtx.fillRect(headCenterX - 1.5, headCenterY - 19, 3, 5);
         targetCtx.fillRect(headCenterX + 5, headCenterY - 18, 3, 4);
+    } else if (hat === "royal_crown") {
+        targetCtx.fillStyle = "#fbbf24";
+        targetCtx.beginPath();
+        targetCtx.moveTo(headCenterX - 9, headCenterY - 9);
+        targetCtx.lineTo(headCenterX - 10, headCenterY - 20);
+        targetCtx.lineTo(headCenterX - 4, headCenterY - 14);
+        targetCtx.lineTo(headCenterX, headCenterY - 22);
+        targetCtx.lineTo(headCenterX + 4, headCenterY - 14);
+        targetCtx.lineTo(headCenterX + 10, headCenterY - 20);
+        targetCtx.lineTo(headCenterX + 9, headCenterY - 9);
+        targetCtx.closePath();
+        targetCtx.fill();
+
+        targetCtx.fillStyle = "#ef4444";
+        targetCtx.beginPath();
+        targetCtx.arc(headCenterX, headCenterY - 12, 2.2, 0, Math.PI * 2);
+        targetCtx.fill();
+    } else if (hat === "horns") {
+        targetCtx.fillStyle = "#dc2626";
+        targetCtx.beginPath();
+        targetCtx.moveTo(headCenterX - 7, headCenterY - 7);
+        targetCtx.lineTo(headCenterX - 11, headCenterY - 19);
+        targetCtx.lineTo(headCenterX - 3, headCenterY - 10);
+        targetCtx.closePath();
+        targetCtx.fill();
+
+        targetCtx.beginPath();
+        targetCtx.moveTo(headCenterX + 7, headCenterY - 7);
+        targetCtx.lineTo(headCenterX + 11, headCenterY - 19);
+        targetCtx.lineTo(headCenterX + 3, headCenterY - 10);
+        targetCtx.closePath();
+        targetCtx.fill();
     } else if (hat === "cap") {
         targetCtx.fillStyle = "#f8fafc";
         targetCtx.beginPath();
@@ -251,14 +333,42 @@ function drawHat(runner, headCenterX, headCenterY, dir) {
 function drawAccessoryOnContext(targetCtx, runner, offsetY = 0) {
     if (!targetCtx) return;
     const baseY = runner.y + offsetY;
-    if (runner.equippedAccessory === "aura_gold") {
+    const acc = runner.equippedAccessory;
+
+    if (acc === "aura_gold") {
         targetCtx.strokeStyle = "#fbbf24";
         targetCtx.lineWidth = 2.2;
         targetCtx.strokeRect(runner.x - 5, baseY - 5, runner.width + 10, runner.height + 10);
-    } else if (runner.equippedAccessory === "aura_frost") {
+    } else if (acc === "aura_frost") {
         targetCtx.strokeStyle = "#38bdf8";
         targetCtx.lineWidth = 2.2;
         targetCtx.strokeRect(runner.x - 5, baseY - 5, runner.width + 10, runner.height + 10);
+    } else if (acc === "flames_inferno") {
+        const pulse = Math.sin(performance.now() * 0.018) * 1.5;
+        targetCtx.strokeStyle = "rgba(251, 146, 60, 0.75)";
+        targetCtx.lineWidth = 2;
+        targetCtx.beginPath();
+        targetCtx.roundRect(runner.x - 4, baseY - 4 - pulse * 0.5, runner.width + 8, runner.height + 8, 8);
+        targetCtx.stroke();
+    } else if (acc === "flames_blue") {
+        const pulse = Math.cos(performance.now() * 0.018) * 1.5;
+        targetCtx.strokeStyle = "rgba(56, 189, 248, 0.8)";
+        targetCtx.lineWidth = 2;
+        targetCtx.beginPath();
+        targetCtx.roundRect(runner.x - 4, baseY - 4 - pulse * 0.5, runner.width + 8, runner.height + 8, 8);
+        targetCtx.stroke();
+    } else if (acc === "sparks_volt") {
+        targetCtx.strokeStyle = "rgba(163, 230, 53, 0.75)";
+        targetCtx.setLineDash([4, 4]);
+        targetCtx.lineWidth = 1.8;
+        targetCtx.strokeRect(runner.x - 4, baseY - 4, runner.width + 8, runner.height + 8);
+        targetCtx.setLineDash([]);
+    } else if (acc === "star_trail") {
+        targetCtx.strokeStyle = "rgba(244, 114, 182, 0.7)";
+        targetCtx.lineWidth = 1.8;
+        targetCtx.beginPath();
+        targetCtx.roundRect(runner.x - 4, baseY - 4, runner.width + 8, runner.height + 8, 10);
+        targetCtx.stroke();
     }
 }
 
@@ -335,7 +445,8 @@ function renderDogSpriteOnContext(targetCtx, runner, options = {}) {
         isGuide = false
     } = options;
 
-    const furColor = runner.isClimbing ? "#f4a261" : runner.color;
+    const furStyle = resolveFurStyle(runner);
+    const furColor = furStyle.baseFill;
     const dir = runner.facing === 1 ? 1 : -1;
 
     const cycle = runner.runCycle || 0;
@@ -431,11 +542,29 @@ function renderDogSpriteOnContext(targetCtx, runner, options = {}) {
     targetCtx.roundRect(bodyLeft, bodyTop, bodyW, bodyH, 5);
     targetCtx.fill();
 
+    if (furStyle.mode === "skin") {
+        if (furStyle.skinId === "husky") {
+            targetCtx.fillStyle = furStyle.accentFill;
+            targetCtx.fillRect(bodyLeft + 4, bodyTop + bodyH - 4, bodyW - 8, 3.5);
+        } else if (furStyle.skinId === "tiger") {
+            targetCtx.fillStyle = furStyle.detailFill;
+            targetCtx.fillRect(bodyLeft + 4, bodyTop + 1, 2.2, bodyH - 3);
+            targetCtx.fillRect(bodyLeft + 9, bodyTop + 1, 2.2, bodyH - 3);
+            targetCtx.fillRect(bodyLeft + 14, bodyTop + 1, 2.2, bodyH - 3);
+        } else if (furStyle.skinId === "galaxy" || furStyle.skinId === "shadow") {
+            targetCtx.fillStyle = furStyle.accentFill;
+            targetCtx.fillRect(bodyLeft + 4, bodyTop + 2, 2, 2);
+            targetCtx.fillRect(bodyLeft + 13, bodyTop + 5, 2, 2);
+            targetCtx.fillStyle = furStyle.detailFill;
+            targetCtx.fillRect(bodyLeft + 9, bodyTop + 3, 2, 2);
+        }
+    }
+
     drawDogPawOnContext(targetCtx, backHipX - dir * 1, hipY, backNearAngle, 7, 4.6, furColor, "#f8fafc");
     drawDogPawOnContext(targetCtx, frontHipX - dir * 1, hipY, frontNearAngle, 7, 4.6, furColor, "#f8fafc");
 
     const collarX = dir === 1 ? bodyLeft + bodyW - 4 : bodyLeft + 4;
-    targetCtx.strokeStyle = "#ef4444";
+    targetCtx.strokeStyle = furStyle.mode === "skin" && furStyle.skinId === "shadow" ? "#facc15" : "#ef4444";
     targetCtx.lineWidth = 2.6;
     targetCtx.beginPath();
     targetCtx.moveTo(collarX, bodyTop + 1);
@@ -447,9 +576,23 @@ function renderDogSpriteOnContext(targetCtx, runner, options = {}) {
     targetCtx.arc(headX, headY, 7.5, 0, Math.PI * 2);
     targetCtx.fill();
 
+    if (furStyle.mode === "skin") {
+        if (furStyle.skinId === "husky") {
+            targetCtx.fillStyle = furStyle.accentFill;
+            targetCtx.beginPath();
+            targetCtx.arc(headX + dir * 2, headY + 2, 4.2, 0, Math.PI * 2);
+            targetCtx.fill();
+        } else if (furStyle.skinId === "galaxy" || furStyle.skinId === "shadow") {
+            targetCtx.fillStyle = furStyle.accentFill;
+            targetCtx.beginPath();
+            targetCtx.arc(headX - dir * 2, headY - 3.5, 1.4, 0, Math.PI * 2);
+            targetCtx.fill();
+        }
+    }
+
     const snoutX = headX + dir * 6.5;
     const snoutY = headY + 2;
-    targetCtx.fillStyle = "#fef3c7";
+    targetCtx.fillStyle = furStyle.mode === "skin" && furStyle.skinId === "husky" ? "#f8fafc" : "#fef3c7";
     targetCtx.beginPath();
     targetCtx.ellipse(snoutX, snoutY, 4.8, 3.4, 0, 0, Math.PI * 2);
     targetCtx.fill();
@@ -468,7 +611,7 @@ function renderDogSpriteOnContext(targetCtx, runner, options = {}) {
 
     const eyeX = headX + dir * 2.2;
     const eyeY = headY - 1.5;
-    targetCtx.fillStyle = "#0f172a";
+    targetCtx.fillStyle = furStyle.mode === "skin" && furStyle.skinId === "husky" ? "#38bdf8" : "#0f172a";
     targetCtx.beginPath();
     targetCtx.arc(eyeX, eyeY, 2.3, 0, Math.PI * 2);
     targetCtx.fill();
@@ -482,7 +625,7 @@ function renderDogSpriteOnContext(targetCtx, runner, options = {}) {
     targetCtx.save();
     targetCtx.translate(earAnchorX, earAnchorY);
     targetCtx.rotate(earFlop);
-    targetCtx.fillStyle = furColor;
+    targetCtx.fillStyle = furStyle.mode === "skin" && furStyle.skinId === "husky" ? furStyle.detailFill : furColor;
     targetCtx.beginPath();
     targetCtx.ellipse(-dir * 2, 3.5, 3.2, 5.5, -dir * 0.25, 0, Math.PI * 2);
     targetCtx.fill();
@@ -615,6 +758,15 @@ function draw() {
     if (!ctx || !canvas) return;
     if (typeof fpsFrameCount === "number") {
         fpsFrameCount += 1;
+    }
+
+    if (typeof emitAccessoryParticles === "function") {
+        emitAccessoryParticles(player);
+        if (typeof remotePlayers !== "undefined" && remotePlayers instanceof Map) {
+            for (const remote of remotePlayers.values()) {
+                emitAccessoryParticles(remote);
+            }
+        }
     }
 
     ctx.clearRect(0, 0, canvas.width, canvas.height);

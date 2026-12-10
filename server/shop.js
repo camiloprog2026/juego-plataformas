@@ -94,6 +94,7 @@ if (closeNequiAdminBtn) {
         if (nequiAdminModal) nequiAdminModal.classList.remove("open");
     });
 }
+
 function syncNequiPanelUi() {
     if (nequiTargetPhone) nequiTargetPhone.textContent = NEQUI_CONFIG.phone;
     if (nequiTargetHolder) nequiTargetHolder.textContent = NEQUI_CONFIG.holder;
@@ -112,7 +113,6 @@ function syncNequiPanelUi() {
         nequiOrderRef.textContent = currentNequiRef;
     }
 }
-
 
 function syncSessionButtons() {
     const isLogged = Boolean(loggedInAccount);
@@ -198,6 +198,41 @@ function populateCustomizationSelects() {
     }
 }
 
+function applySwatchVisual(swatch, item) {
+    if (!swatch || !item) return;
+    if (item.kind === "color") {
+        if (item.value === "skin:husky") {
+            swatch.style.background = "linear-gradient(135deg, #475569 50%, #f8fafc 50%)";
+            swatch.textContent = "🐺";
+        } else if (item.value === "skin:tiger") {
+            swatch.style.background = "linear-gradient(135deg, #ea580c 45%, #291508 45%, #291508 60%, #fef3c7 60%)";
+            swatch.textContent = "🐅";
+        } else if (item.value === "skin:galaxy") {
+            swatch.style.background = "linear-gradient(135deg, #31105f, #9333ea, #ec4899)";
+            swatch.textContent = "🌌";
+        } else if (item.value === "skin:shadow") {
+            swatch.style.background = "linear-gradient(135deg, #09090b, #6b21a8)";
+            swatch.textContent = "🌑";
+        } else {
+            swatch.style.background = item.value;
+        }
+    } else if (item.kind === "hat") {
+        swatch.style.background = "#1e293b";
+        if (item.value === "halo") swatch.textContent = "😇";
+        else if (item.value === "horns") swatch.textContent = "😈";
+        else if (item.value === "royal_crown") swatch.textContent = "👑";
+        else swatch.textContent = "🕶️";
+    } else {
+        swatch.style.background = "#1e293b";
+        if (item.value === "aura_frost") swatch.textContent = "❄️";
+        else if (item.value === "flames_inferno") swatch.textContent = "🔥";
+        else if (item.value === "flames_blue") swatch.textContent = "🔵";
+        else if (item.value === "sparks_volt") swatch.textContent = "⚡";
+        else if (item.value === "star_trail") swatch.textContent = "✨";
+        else swatch.textContent = "✨";
+    }
+}
+
 function renderShopModal(noticeOverride = null) {
     if (!shopList) return;
 
@@ -228,7 +263,7 @@ function renderShopModal(noticeOverride = null) {
         } else if (activeShopTab === "breads") {
             shopNotice.textContent = "Paga con los Panes (🥖) que recoges en el mapa. ¡Tus Firsts nunca se gastan!";
         } else {
-            shopNotice.textContent = "Compra accesorios especiales con Gemas (💎) o recarga saldo mediante Nequi.";
+            shopNotice.textContent = "Compra pieles combinadas, sombreros y flamas/efectos con Gemas (💎) o recarga por Nequi.";
         }
     }
 
@@ -255,15 +290,7 @@ function renderShopModal(noticeOverride = null) {
 
         const swatch = document.createElement("div");
         swatch.className = "shop-swatch";
-        if (item.kind === "color") {
-            swatch.style.background = item.value;
-        } else if (item.kind === "hat") {
-            swatch.style.background = "#1e293b";
-            swatch.textContent = item.value === "halo" ? "😇" : "🕶️";
-        } else {
-            swatch.style.background = "#1e293b";
-            swatch.textContent = item.value === "aura_frost" ? "❄️" : "✨";
-        }
+        applySwatchVisual(swatch, item);
 
         const textBox = document.createElement("div");
         const titleEl = document.createElement("strong");

@@ -137,6 +137,46 @@ const SHOP_CATALOG = [
         desc: "Color brillante pagado con Gemas (💎 recargables por Nequi)."
     },
     {
+        id: "color_skin_husky",
+        tab: "accessories",
+        currency: "gems",
+        price: 20,
+        kind: "color",
+        value: "skin:husky",
+        name: "Piel Husky Ártico",
+        desc: "Pelaje combinado gris pizarra y blanco hielo estilo husky."
+    },
+    {
+        id: "color_skin_tiger",
+        tab: "accessories",
+        currency: "gems",
+        price: 25,
+        kind: "color",
+        value: "skin:tiger",
+        name: "Piel Tigre Fuego",
+        desc: "Pelaje naranja intenso con franjas oscuras y pecho crema."
+    },
+    {
+        id: "color_skin_galaxy",
+        tab: "accessories",
+        currency: "gems",
+        price: 35,
+        kind: "color",
+        value: "skin:galaxy",
+        name: "Piel Galaxia Cósmica",
+        desc: "Pelaje degradado morado/índigo con constelaciones brillantes."
+    },
+    {
+        id: "color_skin_shadow",
+        tab: "accessories",
+        currency: "gems",
+        price: 45,
+        kind: "color",
+        value: "skin:shadow",
+        name: "Piel Sombra Real",
+        desc: "Pelaje oscuro obsidiana con detalles violeta/dorado."
+    },
+    {
         id: "hat_halo",
         tab: "accessories",
         currency: "gems",
@@ -147,6 +187,26 @@ const SHOP_CATALOG = [
         desc: "Aro luminoso flotante pagado con Gemas (💎 recargables por Nequi)."
     },
     {
+        id: "hat_demon_horns",
+        tab: "accessories",
+        currency: "gems",
+        price: 25,
+        kind: "hat",
+        value: "horns",
+        name: "Cuernos Ígneos",
+        desc: "Cuernos afilados rojo/naranja con brillo ardiente."
+    },
+    {
+        id: "hat_royal_crown",
+        tab: "accessories",
+        currency: "gems",
+        price: 35,
+        kind: "hat",
+        value: "royal_crown",
+        name: "Corona Imperial",
+        desc: "Corona dorada con gemas reales para destacar en cualquier sala."
+    },
+    {
         id: "acc_aura_frost",
         tab: "accessories",
         currency: "gems",
@@ -155,6 +215,46 @@ const SHOP_CATALOG = [
         value: "aura_frost",
         name: "Aura Escarcha",
         desc: "Resplandor celeste glacial pagado con Gemas (💎 recargables por Nequi)."
+    },
+    {
+        id: "acc_flames_inferno",
+        tab: "accessories",
+        currency: "gems",
+        price: 35,
+        kind: "accessory",
+        value: "flames_inferno",
+        name: "Flamas Infernales 🔥",
+        desc: "Bota flamas naranjas y amarillas al moverte, saltar o escalar."
+    },
+    {
+        id: "acc_flames_blue",
+        tab: "accessories",
+        currency: "gems",
+        price: 40,
+        kind: "accessory",
+        value: "flames_blue",
+        name: "Llama Azul Astral 🔥",
+        desc: "Emite llamas azules y cian de alta energía en cada paso."
+    },
+    {
+        id: "acc_sparks_volt",
+        tab: "accessories",
+        currency: "gems",
+        price: 30,
+        kind: "accessory",
+        value: "sparks_volt",
+        name: "Chispas de Voltaje ⚡",
+        desc: "Suelta chispas eléctricas verdes/amarillas mientras corres."
+    },
+    {
+        id: "acc_star_trail",
+        tab: "accessories",
+        currency: "gems",
+        price: 45,
+        kind: "accessory",
+        value: "star_trail",
+        name: "Estela Estelar ✨",
+        desc: "Deja destellos dorados y rosados tipo estela mágica."
     }
 ];
 
@@ -1880,6 +1980,62 @@ function spawnParticles(x, y, count, options = {}) {
             life: pLife,
             maxLife: pLife,
             gravity
+        });
+    }
+}
+
+function emitAccessoryParticles(runner) {
+    if (!runner || !runner.equippedAccessory || runner.equippedAccessory === "none") return;
+    const acc = runner.equippedAccessory;
+    const speed = Math.hypot(runner.vx || 0, runner.vy || 0);
+    const activeMovement = speed > 15 || runner.isClimbing || runner.onGround === false;
+
+    const cx = runner.x + runner.width / 2;
+    const by = runner.y + runner.height;
+
+    if (acc === "flames_inferno" && Math.random() < (activeMovement ? 0.65 : 0.22)) {
+        spawnParticles(cx + (Math.random() - 0.5) * 16, by, 1, {
+            color: Math.random() < 0.55 ? "#ff5500" : "#facc15",
+            minSpeed: 20,
+            maxSpeed: 75,
+            minSize: 3,
+            maxSize: 6.5,
+            life: 0.32,
+            gravity: -90,
+            baseAngle: -Math.PI / 2,
+            spreadAngle: Math.PI * 0.7
+        });
+    } else if (acc === "flames_blue" && Math.random() < (activeMovement ? 0.65 : 0.22)) {
+        spawnParticles(cx + (Math.random() - 0.5) * 16, by, 1, {
+            color: Math.random() < 0.55 ? "#00b4d8" : "#90e0ef",
+            minSpeed: 22,
+            maxSpeed: 80,
+            minSize: 3,
+            maxSize: 6.5,
+            life: 0.32,
+            gravity: -95,
+            baseAngle: -Math.PI / 2,
+            spreadAngle: Math.PI * 0.7
+        });
+    } else if (acc === "sparks_volt" && activeMovement && Math.random() < 0.55) {
+        spawnParticles(cx, by - 4, 1, {
+            color: Math.random() < 0.5 ? "#a3e635" : "#fde047",
+            minSpeed: 45,
+            maxSpeed: 130,
+            minSize: 2.5,
+            maxSize: 5,
+            life: 0.24,
+            gravity: 140
+        });
+    } else if (acc === "star_trail" && activeMovement && Math.random() < 0.5) {
+        spawnParticles(cx - (runner.facing || 1) * 8, runner.y + runner.height * 0.55, 1, {
+            color: Math.random() < 0.5 ? "#f472b6" : "#fde68a",
+            minSpeed: 15,
+            maxSpeed: 55,
+            minSize: 3,
+            maxSize: 5.5,
+            life: 0.38,
+            gravity: -20
         });
     }
 }
