@@ -2071,6 +2071,9 @@ function createRunner(name, color, hat, speed) {
         climbSeqStep: 0,
         climbSeqDir: 0,
         climbSeqTimer: 0,
+        cjCooldown: 0,
+        lastCjTime: 0,
+        cjImpulseVx: 0,
         maxStamina: 100,
         stamina: 100,
         onGround: false,
@@ -2417,6 +2420,9 @@ function respawnPlayer(reason = "¡Golpe en zona de peligro! Volviste al inicio.
     player.climbSeqStep = 0;
     player.climbSeqDir = 0;
     player.climbSeqTimer = 0;
+    player.cjCooldown = 0;
+    player.lastCjTime = 0;
+    player.cjImpulseVx = 0;
     player.onGround = false;
     player.standingPlatform = null;
     player.touchingWall = 0;

@@ -66,6 +66,101 @@ function overlaps(a, b) {
     );
 }
 
+function tryCornerJump(runner, block, prevBottom, nextBottom, moveDirInput) {
+    if (!runner || !block) return false;
+    if (runner.vy <= 80) return false;
+    if ((runner.cjCooldown || 0) > 0) return false;
+
+    const spec = typeof getBlockMaterialSpec === "function"
+        ? getBlockMaterialSpec(block)
+        : { id: block.material || "wood" };
+
+    const matId = spec.id || block.material || "wood";
+    // Excluir chocolate y lava explícitamente
+    if (matId === "chocolate" || matId === "lava") return false;
+
+    const blockTop = block.y;
+    const blockLeft = block.x;
+    const blockRight = block.x + block.width;
+
+    // Los pies deben cruzar la cara superior en este paso de caída
+    const crossedTop = prevBottom <= blockTop + 7 && nextBottom >= blockTop - 1;
+    if (!crossedTop) return false;
+
+    const playerLeft = runner.x;
+    const playerRight = runner.x + runner.width;
+    const cornerToleranceX = 12;
+
+    const hitsLeftCorner =
+        playerRight >= blockLeft - 2 &&
+        playerRight <= blockLeft + cornerToleranceX &&
+        playerLeft < blockLeft;
+
+    const hitsRightCorner =
+        playerLeft <= blockRight + 2 &&
+        playerLeft >= blockRight - cornerToleranceX &&
+        playerRight > blockRight;
+
+    if (!hitsLeftCorner && !hitsRightCorner) return false;
+
+    // Dirección del impulso: respeta la flecha/tecla presionada si coincide con el borde, o impulsa hacia afuera
+    let launchDir = hitsLeftCorner ? -1 : 1;
+    if (moveDirInput !== 0) {
+        if (hitsLeftCorner && moveDirInput === -1) launchDir = -1;
+        else if (hitsRightCorner && moveDirInput === 1) launchDir = 1;
+        else launchDir = hitsLeftCorner ? -1 : 1;
+    }
+
+    const fallSpeed = Math.min(runner.vy, 920);
+    const matMultiplier =
+        matId === "ice" ? 1.18 :
+            matId === "bounce" ? 1.25 :
+                matId === "bone" ? 1.05 : 1.0;
+
+    const horizontalBoost = Math.max(240, Math.min(680, fallSpeed * 0.68 * matMultiplier));
+
+    runner.vx = launchDir * horizontalBoost;
+    runner.cjImpulseVx = runner.vx;
+    runner.facing = launchDir;
+    runner.onGround = false;
+    runner.standingPlatform = null;
+    runner.isClimbing = false;
+    runner.airJumpCharges = 1;
+    runner.hasElevatedAirHop = true;
+    runner.cjCooldown = 0.14;
+    runner.lastCjTime = performance.now();
+
+    runner.vy = matId === "bounce"
+        ? -640
+        : -Math.min(360, Math.max(190, fallSpeed * 0.34));
+
+    runner.y = blockTop - runner.height - 1;
+    if (hitsLeftCorner && runner.x + runner.width > blockLeft) {
+        runner.x = blockLeft - runner.width;
+    } else if (hitsRightCorner && runner.x < blockRight) {
+        runner.x = blockRight;
+    }
+
+    if (typeof spawnParticles === "function") {
+        const sparkX = hitsLeftCorner ? blockLeft : blockRight;
+        spawnParticles(sparkX, blockTop, 10, {
+            color: matId === "ice" ? "#7dd3fc" : matId === "bounce" ? "#34d399" : "#fde047",
+            minSpeed: 60,
+            maxSpeed: 190,
+            minSize: 3,
+            maxSize: 5.5,
+            life: 0.28,
+            gravity: 220
+        });
+    }
+
+    if (typeof statusMessage !== "undefined") {
+        statusMessage = "⚡ ¡Corner-Jump!";
+    }
+
+    return true;
+}
+
 function resolveOrientedBoxCollision(runner, box, extraBottomMargin = 0) {
     const angleDeg = Number(box && box.angle) || 0;
     const rad = (angleDeg * Math.PI) / 180;
@@ -148,6 +243,10 @@ function resolveOrientedBoxCollision(runner, box, extraBottomMargin = 0) {
 function stepRunner(runner, controls, dt) {
     if (!canvas) return;
 
+    if ((runner.cjCooldown || 0) > 0) {
+        runner.cjCooldown = Math.max(0, runner.cjCooldown - dt);
+    }
+
     const wasOnGround = Boolean(runner.onGround);
     const prevContactSpec = runner.contactBlockSpec || MAP_MATERIALS[runner.contactMaterial] || MAP_MATERIALS.wood;
     const wasSlidingOnIce =
@@ -201,7 +300,9 @@ function stepRunner(runner, controls, dt) {
     const isIceGround = groundSpec.id === "ice" && groundSpec.friction <= 0.04;
     const isChocolateGround = groundSpec.id === "chocolate" || groundSpec.friction >= 10;
 
-    if (runner.wallJumpLock === 0) {
+    if ((runner.cjCooldown || 0) > 0 && Math.abs(runner.vx) > runner.speed * 1.1) {
+        runner.vx *= Math.pow(0.45, dt);
+    } else if (runner.wallJumpLock === 0) {
         const moveSpeed = runner.speed * breadInertiaMult * (isChocolateGround ? 0.92 : 1.0);
         const iceSlideMaxSpeed = moveSpeed * 1.18;
 
@@ -226,7 +327,7 @@ function stepRunner(runner, controls, dt) {
         }
     }
 
-    if (controls.dir !== 0 && runner.wallJumpLock === 0) {
+    if (controls.dir !== 0 && runner.wallJumpLock === 0 && (runner.cjCooldown || 0) <= 0) {
         runner.facing = controls.dir;
     }
 
@@ -430,7 +531,8 @@ function stepRunner(runner, controls, dt) {
         !isIceWallNoClimb &&
         wallSpec.wallStick;
 
-    // Al deslizarse sobre hielo sin saltar, mantenemos vy = 0 para evitar brinquitos tanto al subir como al bajar
+    const prevBottom = runner.y + runner.height;
+
     if (wasSlidingOnIce && !jumpedThisFrame) {
         runner.vy = 0;
     } else if (isChocolateWall && !runner.onGround && runner.touchingWall !== 0 && runner.vy > 0) {
@@ -449,9 +551,8 @@ function stepRunner(runner, controls, dt) {
     }
 
     runner.y += runner.vy * dt;
+    const nextBottom = runner.y + runner.height;
 
-    // Si venía deslizando en hielo inclinado y no saltó, bajamos un pequeño margen proporcional al avance horizontal
-    // para que el perrito permanezca pegado a la rampa descendente sin despegarse ni dar brinquitos
     if (wasSlidingOnIce && !jumpedThisFrame) {
         runner.y += Math.abs(runner.vx * dt) * 1.15 + 4;
     }
@@ -464,6 +565,10 @@ function stepRunner(runner, controls, dt) {
         if (angleDeg) continue;
 
         if (overlaps(runner, block)) {
+            if (tryCornerJump(runner, block, prevBottom, nextBottom, controls.dir)) {
+                continue;
+            }
+
             const spec = getBlockMaterialSpec(block);
             if (runner.vy >= 0 || wasSlidingOnIce) {
                 runner.y = block.y - runner.height;
@@ -523,10 +628,13 @@ function stepRunner(runner, controls, dt) {
         }
     }
 
-    // Trampolines tratados como cuerpos sólidos orientados: nunca se traspasan ni teletransportan
     for (const sp of springs) {
         const hit = resolveOrientedBoxCollision(runner, sp);
         if (!hit.collided) continue;
+
+        if (hit.localSide === "top" && tryCornerJump(runner, sp, prevBottom, nextBottom, controls.dir)) {
+            continue;
+        }
 
         runner.x += hit.pushX;
         runner.y += hit.pushY;
