@@ -1,12 +1,12 @@
-// --- Contador regresivo 5..4..3..2..1 en tiempo real (funciona en multi-ventana y pantalla completa) ---
+// --- Contador regresivo 5..4..3..2..1 sincronizado por roundStartTime del servidor ---
 (function () {
     const COUNTDOWN_FROM_SEC = 5;
 
-    let countdownEndWallMs = 0;
-    let lastShownInt = null;
     let pulseTimer = 0;
+    let lastShownInt = null;
     let lastTickPerfMs = performance.now();
     let announceStartPending = false;
+    let lastAnnouncedRoundKey = "";
 
     function isLoginModalVisible() {
         const authModal = document.getElementById("authModal");
@@ -15,9 +15,23 @@
         return authModal.classList.contains("open") && style.display !== "none" && style.visibility !== "hidden";
     }
 
+    function getServerRoundStartMs() {
+        if (
+            typeof window.serverRoundStartTimeMs === "number" &&
+            Number.isFinite(window.serverRoundStartTimeMs) &&
+            window.serverRoundStartTimeMs > 0
+        ) {
+            return window.serverRoundStartTimeMs;
+        }
+        return null;
+    }
+
     function getRemainingSec(nowWallMs = Date.now()) {
-        if (!countdownEndWallMs || nowWallMs >= countdownEndWallMs) return 0;
-        return (countdownEndWallMs - nowWallMs) / 1000;
+        const startMs = getServerRoundStartMs();
+        if (!startMs) return 0;
+        const endMs = startMs + COUNTDOWN_FROM_SEC * 1000;
+        if (nowWallMs >= endMs) return 0;
+        return (endMs - nowWallMs) / 1000;
     }
 
     function getCountdownHostContainer() {
@@ -156,8 +170,7 @@
     }
 
     function hideCountdownOverlay() {
-        countdownEndWallMs = 0;
-        announceStartPending = false;
+        lastShownInt = null;
         const overlay = document.getElementById("tfmRoundCountdownOverlay");
         if (overlay) {
             overlay.classList.remove("is-active");
@@ -193,24 +206,46 @@
         }
     }
 
-    function startRoundCountdown(seconds = COUNTDOWN_FROM_SEC) {
-        // Solo iniciar conteo si la ronda está recién comenzando (o aún no ha avanzado)
-        if (typeof roundTime !== "undefined" && Number(roundTime) > 1.2) {
-            hideCountdownOverlay();
-            return;
+    function syncServerRoundStart(roundStartTimeMs, mapIdx = 0) {
+        const startMs = Number(roundStartTimeMs);
+        if (!Number.isFinite(startMs) || startMs <= 0) return;
+
+        window.serverRoundStartTimeMs = startMs;
+        const key = `${mapIdx}:${startMs}`;
+        if (key !== lastAnnouncedRoundKey) {
+            lastAnnouncedRoundKey = key;
+            announceStartPending = (Date.now() - startMs) < COUNTDOWN_FROM_SEC * 1000;
         }
 
-        const safeSec = Math.max(1, Number(seconds) || COUNTDOWN_FROM_SEC);
         const nowWall = Date.now();
-        countdownEndWallMs = nowWall + safeSec * 1000;
-        lastShownInt = null;
-        announceStartPending = true;
-
-        if (typeof roundGraceTimer !== "undefined") {
-            roundGraceTimer = Math.max(Number(roundGraceTimer) || 0, safeSec);
+        const elapsedSec = Math.max(0, (nowWall - startMs) / 1000);
+        if (typeof roundTime !== "undefined") {
+            roundTime = Math.max(0, elapsedSec - COUNTDOWN_FROM_SEC);
         }
-        freezePlayerDuringCountdown();
-        updateCountdownVisual(safeSec);
+        const remSec = getRemainingSec(nowWall);
+        if (typeof roundGraceTimer !== "undefined") {
+            roundGraceTimer = remSec > 0 ? remSec : 0;
+        }
+        if (remSec > 0) {
+            freezePlayerDuringCountdown();
+            updateCountdownVisual(remSec);
+        } else {
+            hideCountdownOverlay();
+        }
+    }
+
+    function startRoundCountdown(seconds = COUNTDOWN_FROM_SEC) {
+        if (!getServerRoundStartMs()) {
+            window.serverRoundStartTimeMs = Date.now();
+        }
+        const remSec = getRemainingSec(Date.now());
+        if (remSec > 0) {
+            announceStartPending = true;
+            freezePlayerDuringCountdown();
+            updateCountdownVisual(remSec);
+        } else {
+            hideCountdownOverlay();
+        }
     }
 
     function tickCountdownClock() {
@@ -220,23 +255,26 @@
         lastTickPerfMs = nowPerf;
 
         mountCountdownIntoHost();
+        const startMs = getServerRoundStartMs();
         const remSec = getRemainingSec(nowWall);
+
+        if (startMs && typeof roundTime !== "undefined") {
+            const totalElapsed = Math.max(0, (nowWall - startMs) / 1000);
+            roundTime = Math.max(0, totalElapsed - COUNTDOWN_FROM_SEC);
+        }
 
         if (remSec > 0) {
             if (typeof roundGraceTimer !== "undefined") {
-                roundGraceTimer = Math.max(Number(roundGraceTimer) || 0, remSec);
-            }
-            if (typeof roundTime !== "undefined") {
-                roundTime = 0;
+                roundGraceTimer = remSec;
             }
             updateCountdownVisual(remSec);
             freezePlayerDuringCountdown();
             return true;
         }
 
-        const hadPending = announceStartPending;
         hideCountdownOverlay();
-        if (hadPending) {
+        if (announceStartPending) {
+            announceStartPending = false;
             if (typeof roundGraceTimer !== "undefined") {
                 roundGraceTimer = 0;
             }
@@ -257,16 +295,6 @@
     }
 
     function hookCountdownIntoGame() {
-        if (typeof window.applyWorldData === "function" && !window.applyWorldData._tfmCountdownHooked) {
-            const origApply = window.applyWorldData;
-            window.applyWorldData = function tfmCountdownApplyWorldData(mapData, customMessage) {
-                const res = origApply(mapData, customMessage);
-                startRoundCountdown(COUNTDOWN_FROM_SEC);
-                return res;
-            };
-            window.applyWorldData._tfmCountdownHooked = true;
-        }
-
         if (typeof window.update === "function" && !window.update._tfmCountdownHooked) {
             const origUpdate = window.update;
             window.update = function tfmCountdownUpdate(dt) {
@@ -286,6 +314,7 @@
 
     window.startRoundCountdown = startRoundCountdown;
     window.hideRoundCountdown = hideCountdownOverlay;
+    window.syncServerRoundStart = syncServerRoundStart;
     ensureCountdownUi();
     hookCountdownIntoGame();
     setTimeout(hookCountdownIntoGame, 250);

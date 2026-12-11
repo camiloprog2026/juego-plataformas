@@ -256,7 +256,11 @@ try {
                 }
             }
 
-            roundTime = Number(msg.roundElapsed) || 0;
+            if (typeof window.syncServerRoundStart === "function" && msg.roundStartTime) {
+                window.syncServerRoundStart(msg.roundStartTime, msg.mapIndex ?? 0);
+            } else {
+                roundTime = Number(msg.roundElapsed) || 0;
+            }
             updateMovingPlatforms();
             if (typeof window.setTfmArrivals === "function") {
                 window.setTfmArrivals(Array.isArray(msg.arrivals) ? msg.arrivals : []);
@@ -364,6 +368,9 @@ try {
                 const nextName = nextMapObj ? nextMapObj.name : "Siguiente Mapa";
                 loadMap(nextIdx, `${msg.reason || "Nueva ronda"} — ${nextName}`);
                 resetLocalRoundFlags();
+                if (typeof window.syncServerRoundStart === "function" && msg.roundStartTime) {
+                    window.syncServerRoundStart(msg.roundStartTime, nextIdx);
+                }
                 sendPlayerState();
                 renderRoster();
             }
@@ -428,6 +435,9 @@ try {
                     `¡FIRST de ${msg.winnerName} (${msg.winTime}s)! Siguiente: ${nextName}`
                 );
                 resetLocalRoundFlags();
+                if (typeof window.syncServerRoundStart === "function" && msg.roundStartTime) {
+                    window.syncServerRoundStart(msg.roundStartTime, nextIdx);
+                }
                 sendPlayerState();
             } else {
                 claimedThisRound = true;
@@ -460,6 +470,9 @@ try {
             const nextName = nextMapObj ? nextMapObj.name : "Siguiente Mapa";
             loadMap(nextIdx, `${msg.reason || "Nueva ronda"} — ${nextName}`);
             resetLocalRoundFlags();
+            if (typeof window.syncServerRoundStart === "function" && msg.roundStartTime) {
+                window.syncServerRoundStart(msg.roundStartTime, nextIdx);
+            }
             sendPlayerState();
             renderRoster();
         }

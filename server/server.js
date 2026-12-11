@@ -579,7 +579,7 @@ function resetRoomForNextRound(room, nextMapIndex) {
         rc.lastPosY = 340;
     }
 
-    return { nextMapIndex: safeNext, nextGuideId };
+    return { nextMapIndex: safeNext, nextGuideId, roundStartTime: now };
 }
 
 function advanceRoomRound(room, reason = "round_complete") {
@@ -591,12 +591,13 @@ function advanceRoomRound(room, reason = "round_complete") {
         room.nextRoundTimer = null;
     }
 
-    const { nextMapIndex, nextGuideId } = resetRoomForNextRound(room, room.mapIndex + 1);
+    const { nextMapIndex, nextGuideId, roundStartTime } = resetRoomForNextRound(room, room.mapIndex + 1);
 
     broadcastToRoom(room.name, {
         type: "round_advanced",
         reason,
         mapIndex: nextMapIndex,
+        roundStartTime,
         roundElapsed: 0,
         nextGuideId,
         arrivals: [],
@@ -660,6 +661,7 @@ function joinClientToRoom(client, targetRoomName) {
                 id: client.id,
                 room: nextRoom.name,
                 mapIndex: nextRoom.mapIndex,
+                roundStartTime: nextRoom.roundStartTime,
                 roundElapsed,
                 guideId: activeGuideId,
                 planks: nextRoom.planks,
@@ -704,7 +706,6 @@ setInterval(() => {
                 continue;
             }
 
-            // Control AFK autoritativo en servidor tras 20s sin moverse
             if (elapsed >= 20) {
                 room.roundEliminatedIds = room.roundEliminatedIds || new Set();
                 let newlyEliminated = false;
@@ -2019,7 +2020,7 @@ wss.on("connection", (ws) => {
 
                 if (allArrivedNow) {
                     room.roundAdvancing = true;
-                    const { nextMapIndex, nextGuideId } = resetRoomForNextRound(room, room.mapIndex + 1);
+                    const { nextMapIndex, nextGuideId, roundStartTime } = resetRoomForNextRound(room, room.mapIndex + 1);
                     broadcastToRoom(room.name, {
                         type: "player_arrived",
                         arrival: arrivalEntry,
@@ -2027,6 +2028,7 @@ wss.on("connection", (ws) => {
                         advanceRound: true,
                         reason: "🏁 ¡Todos los jugadores activos terminaron la ronda!",
                         nextMapIndex,
+                        roundStartTime,
                         nextGuideId,
                         approvedCustomMaps: approvedMapsDb,
                         leaderboard: getLeaderboardData()
@@ -2091,7 +2093,7 @@ wss.on("connection", (ws) => {
 
             if (allArrivedNow) {
                 room.roundAdvancing = true;
-                const { nextMapIndex, nextGuideId } = resetRoomForNextRound(room, room.mapIndex + 1);
+                const { nextMapIndex, nextGuideId, roundStartTime } = resetRoomForNextRound(room, room.mapIndex + 1);
 
                 broadcastToRoom(room.name, {
                     type: "round_won",
@@ -2100,6 +2102,7 @@ wss.on("connection", (ws) => {
                     winnerName,
                     winTime,
                     nextMapIndex,
+                    roundStartTime,
                     nextGuideId,
                     arrivals: [],
                     approvedCustomMaps: approvedMapsDb,
