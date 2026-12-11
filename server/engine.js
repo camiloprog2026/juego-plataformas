@@ -17,13 +17,14 @@ window.addEventListener("keydown", (e) => {
     if (typeof anyModalOpen === "function" && anyModalOpen()) return;
     if (isTypingInInput()) return;
 
-    const key = e.key.toLowerCase();
+    const rawKey = typeof e.key === "string" ? e.key : "";
+    const key = rawKey.toLowerCase();
     const isGameActionKey =
-        e.key === "ArrowLeft" ||
+        rawKey === "ArrowLeft" ||
         key === "a" ||
-        e.key === "ArrowRight" ||
+        rawKey === "ArrowRight" ||
         key === "d" ||
-        e.key === "ArrowUp" ||
+        rawKey === "ArrowUp" ||
         key === "w" ||
         e.code === "Space" ||
         key === "q" ||
@@ -33,10 +34,10 @@ window.addEventListener("keydown", (e) => {
         registerPlayerActivity();
     }
 
-    if (e.key === "ArrowLeft" || key === "a") keys.left = true;
-    if (e.key === "ArrowRight" || key === "d") keys.right = true;
+    if (rawKey === "ArrowLeft" || key === "a") keys.left = true;
+    if (rawKey === "ArrowRight" || key === "d") keys.right = true;
 
-    if (e.key === "ArrowUp" || key === "w") {
+    if (rawKey === "ArrowUp" || key === "w") {
         if (!keys.up && !e.repeat) {
             jumpJustPressed = true;
         }
@@ -65,10 +66,11 @@ window.addEventListener("keydown", (e) => {
 });
 
 window.addEventListener("keyup", (e) => {
-    const key = e.key.toLowerCase();
-    if (e.key === "ArrowLeft" || key === "a") keys.left = false;
-    if (e.key === "ArrowRight" || key === "d") keys.right = false;
-    if (e.key === "ArrowUp" || key === "w") keys.up = false;
+    const rawKey = typeof e.key === "string" ? e.key : "";
+    const key = rawKey.toLowerCase();
+    if (rawKey === "ArrowLeft" || key === "a") keys.left = false;
+    if (rawKey === "ArrowRight" || key === "d") keys.right = false;
+    if (rawKey === "ArrowUp" || key === "w") keys.up = false;
     if (e.code === "Space") keys.spaceJump = false;
 });
 
