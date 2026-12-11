@@ -67,8 +67,12 @@ function resetLocalRoundFlags() {
 }
 
 try {
-    const wsProtocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-    const wsUrl = `${wsProtocol}//${window.location.host}`;
+    const isLocalHost =
+        window.location.hostname === "localhost" ||
+        window.location.hostname === "127.0.0.1";
+    const wsUrl = isLocalHost
+        ? `ws://${window.location.host}`
+        : "wss://juego-plataformas.onrender.com";
     socket = new WebSocket(wsUrl);
 
     socket.onopen = () => {
