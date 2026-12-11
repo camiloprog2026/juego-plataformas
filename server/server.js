@@ -14,6 +14,7 @@ const PENDING_MAPS_FILE = path.join(__dirname, "pending_maps.json");
 const ADMIN_USERNAME = "camilo";
 const CLAN_CREATE_COST_BREADS = 5;
 const STANDARD_ROUND_DURATION_SEC = 60;
+const SERVER_AFK_TIMEOUT_MS = 20000;
 
 const GEM_PACKAGES = {
     pkg_10: { id: "pkg_10", gems: 10, cop: 2000 },
@@ -557,9 +558,10 @@ function resetRoomForNextRound(room, nextMapIndex) {
     const rotCount = Math.max(1, getRoomRotationCount(room.name));
     const safeNext = (((nextMapIndex % rotCount) + rotCount) % rotCount);
     const nextGuideId = rotateRoomGuide(room);
+    const now = Date.now();
 
     room.mapIndex = safeNext;
-    room.roundStartTime = Date.now();
+    room.roundStartTime = now;
     room.roundClaimed = false;
     room.roundWinnerId = null;
     room.roundArrivals = [];
@@ -572,6 +574,9 @@ function resetRoomForNextRound(room, nextMapIndex) {
         rc.state.x = 110;
         rc.state.y = 340;
         rc.state.isClimbing = false;
+        rc.lastMoveAt = now;
+        rc.lastPosX = 110;
+        rc.lastPosY = 340;
     }
 
     return { nextMapIndex: safeNext, nextGuideId };
@@ -613,6 +618,7 @@ function joinClientToRoom(client, targetRoomName) {
 
     const prevRoomName = client.room;
     const nextRoom = getOrCreateRoom(cleanTarget);
+    const now = Date.now();
 
     if (prevRoomName && prevRoomName !== nextRoom.name) {
         broadcastToRoom(prevRoomName, { type: "player_left", id: client.id }, client.id);
@@ -631,6 +637,9 @@ function joinClientToRoom(client, targetRoomName) {
     client.state.x = 110;
     client.state.y = 340;
     client.state.isClimbing = false;
+    client.lastMoveAt = now;
+    client.lastPosX = 110;
+    client.lastPosY = 340;
 
     const rotCount = getRoomRotationCount(nextRoom.name);
     if (rotCount > 0) {
@@ -687,22 +696,62 @@ setInterval(() => {
         const mode = resolveRoomMode(room.name);
         const roomClients = getRoomClients(room.name);
         const limitSec = mode.roundLimit !== null ? mode.roundLimit : STANDARD_ROUND_DURATION_SEC;
+
         if (roomClients.length > 0 && !room.roundAdvancing) {
             const elapsed = (now - room.roundStartTime) / 1000;
             if (elapsed >= limitSec) {
                 advanceRoomRound(room, `Tiempo agotado (${limitSec}s)`);
+                continue;
+            }
+
+            // Control AFK autoritativo en servidor tras 20s sin moverse
+            if (elapsed >= 20) {
+                room.roundEliminatedIds = room.roundEliminatedIds || new Set();
+                let newlyEliminated = false;
+
+                for (const rc of roomClients) {
+                    const alreadyArrived = (room.roundArrivals || []).some((a) => a.id === rc.id);
+                    if (alreadyArrived || rc.state.afkEliminated) continue;
+
+                    const lastActive = rc.lastMoveAt || room.roundStartTime;
+                    if (now - lastActive >= SERVER_AFK_TIMEOUT_MS) {
+                        rc.state.afkEliminated = true;
+                        rc.state.hasGem = false;
+                        room.roundEliminatedIds.add(rc.id);
+                        newlyEliminated = true;
+
+                        broadcastToRoom(room.name, {
+                            type: "player_state",
+                            player: serializeClientState(rc)
+                        });
+                    }
+                }
+
+                if (newlyEliminated) {
+                    const resolvedCount = new Set([
+                        ...(room.roundArrivals || []).map((a) => a.id),
+                        ...room.roundEliminatedIds
+                    ]).size;
+                    if (resolvedCount >= roomClients.length) {
+                        advanceRoomRound(room, "⏭️ Ronda adelantada: jugadores inactivos eliminados.");
+                    }
+                }
             }
         }
     }
-}, 250);
+}, 500);
 
 wss.on("connection", (ws) => {
     const id = `p${nextId++}`;
+    const now = Date.now();
     const client = {
         id,
         ws,
         room: "sala-1",
         accountUsername: null,
+        lastMoveAt: now,
+        lastPosX: 110,
+        lastPosY: 340,
         state: {
             name: `Perrito_${id}`,
             color: "#b46535",
@@ -1069,8 +1118,6 @@ wss.on("connection", (ws) => {
         }
 
         if (msg.type === "clan_create") {
-            console.log("[WS clan_create]", { user: client.accountUsername, clan: msg.clan });
-
             const foundAcc = findAccountByUsername(client.accountUsername);
             if (!client.accountUsername || !foundAcc) {
                 ws.send(
@@ -1170,7 +1217,6 @@ wss.on("connection", (ws) => {
         }
 
         if (msg.type === "clan_join") {
-            console.log("[WS clan_join]", { user: client.accountUsername, clanId: msg.clanId });
             if (!client.accountUsername || findClanByMember(client.accountUsername)) return;
             const target = clansDb.find((c) => c.id === msg.clanId);
             if (!target) return;
@@ -1190,7 +1236,6 @@ wss.on("connection", (ws) => {
         }
 
         if (msg.type === "clan_leave") {
-            console.log("[WS clan_leave]", { user: client.accountUsername, clanId: msg.clanId });
             if (!client.accountUsername) return;
             const target = findClanByMember(client.accountUsername);
             if (!target) return;
@@ -1296,7 +1341,6 @@ wss.on("connection", (ws) => {
         }
 
         if (msg.type === "clan_chat") {
-            console.log("[WS clan_chat]", { user: client.accountUsername, text: msg.text });
             if (!client.accountUsername) return;
             const myClan = findClanByMember(client.accountUsername);
             if (!myClan) return;
@@ -1836,6 +1880,16 @@ wss.on("connection", (ws) => {
                 client.state.maxStamina = msg.maxStamina;
             }
 
+            const movedDist = Math.hypot(
+                (client.state.x || 0) - (client.lastPosX ?? client.state.x ?? 0),
+                (client.state.y || 0) - (client.lastPosY ?? client.state.y ?? 0)
+            );
+            if (movedDist > 2 || client.state.isClimbing) {
+                client.lastMoveAt = Date.now();
+                client.lastPosX = client.state.x;
+                client.lastPosY = client.state.y;
+            }
+
             broadcastToRoom(
                 client.room,
                 {
@@ -1848,6 +1902,8 @@ wss.on("connection", (ws) => {
             if (typeof msg.text !== "string") return;
             const cleanText = msg.text.trim().slice(0, 140);
             if (!cleanText) return;
+
+            client.lastMoveAt = Date.now();
 
             broadcastToRoom(client.room, {
                 type: "chat",

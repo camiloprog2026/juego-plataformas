@@ -2,7 +2,7 @@
 (function () {
     const COUNTDOWN_FROM_SEC = 5;
 
-    let countdownEndTimeMs = 0;
+    let countdownEndWallMs = 0;
     let lastShownInt = null;
     let pulseTimer = 0;
     let lastTickPerfMs = performance.now();
@@ -15,9 +15,9 @@
         return authModal.classList.contains("open") && style.display !== "none" && style.visibility !== "hidden";
     }
 
-    function getRemainingSec(nowPerfMs = performance.now()) {
-        if (!countdownEndTimeMs || nowPerfMs >= countdownEndTimeMs) return 0;
-        return (countdownEndTimeMs - nowPerfMs) / 1000;
+    function getRemainingSec(nowWallMs = Date.now()) {
+        if (!countdownEndWallMs || nowWallMs >= countdownEndWallMs) return 0;
+        return (countdownEndWallMs - nowWallMs) / 1000;
     }
 
     function getCountdownHostContainer() {
@@ -156,6 +156,8 @@
     }
 
     function hideCountdownOverlay() {
+        countdownEndWallMs = 0;
+        announceStartPending = false;
         const overlay = document.getElementById("tfmRoundCountdownOverlay");
         if (overlay) {
             overlay.classList.remove("is-active");
@@ -192,9 +194,15 @@
     }
 
     function startRoundCountdown(seconds = COUNTDOWN_FROM_SEC) {
+        // Solo iniciar conteo si la ronda está recién comenzando (o aún no ha avanzado)
+        if (typeof roundTime !== "undefined" && Number(roundTime) > 1.2) {
+            hideCountdownOverlay();
+            return;
+        }
+
         const safeSec = Math.max(1, Number(seconds) || COUNTDOWN_FROM_SEC);
-        const nowPerf = performance.now();
-        countdownEndTimeMs = nowPerf + safeSec * 1000;
+        const nowWall = Date.now();
+        countdownEndWallMs = nowWall + safeSec * 1000;
         lastShownInt = null;
         announceStartPending = true;
 
@@ -207,11 +215,12 @@
 
     function tickCountdownClock() {
         const nowPerf = performance.now();
+        const nowWall = Date.now();
         const elapsedDeltaSec = Math.min(0.25, Math.max(0, (nowPerf - lastTickPerfMs) / 1000));
         lastTickPerfMs = nowPerf;
 
         mountCountdownIntoHost();
-        const remSec = getRemainingSec(nowPerf);
+        const remSec = getRemainingSec(nowWall);
 
         if (remSec > 0) {
             if (typeof roundGraceTimer !== "undefined") {
@@ -225,9 +234,9 @@
             return true;
         }
 
+        const hadPending = announceStartPending;
         hideCountdownOverlay();
-        if (announceStartPending) {
-            announceStartPending = false;
+        if (hadPending) {
             if (typeof roundGraceTimer !== "undefined") {
                 roundGraceTimer = 0;
             }
@@ -276,6 +285,7 @@
     document.addEventListener("visibilitychange", tickCountdownClock);
 
     window.startRoundCountdown = startRoundCountdown;
+    window.hideRoundCountdown = hideCountdownOverlay;
     ensureCountdownUi();
     hookCountdownIntoGame();
     setTimeout(hookCountdownIntoGame, 250);
