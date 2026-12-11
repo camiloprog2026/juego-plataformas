@@ -18,6 +18,21 @@ window.addEventListener("keydown", (e) => {
     if (isTypingInInput()) return;
 
     const key = e.key.toLowerCase();
+    const isGameActionKey =
+        e.key === "ArrowLeft" ||
+        key === "a" ||
+        e.key === "ArrowRight" ||
+        key === "d" ||
+        e.key === "ArrowUp" ||
+        key === "w" ||
+        e.code === "Space" ||
+        key === "q" ||
+        key === "r";
+
+    if (isGameActionKey && typeof registerPlayerActivity === "function") {
+        registerPlayerActivity();
+    }
+
     if (e.key === "ArrowLeft" || key === "a") keys.left = true;
     if (e.key === "ArrowRight" || key === "d") keys.right = true;
 
@@ -35,7 +50,7 @@ window.addEventListener("keydown", (e) => {
         keys.spaceJump = true;
     }
 
-    if (key === "q" && !e.repeat && !editorActive) {
+    if (key === "q" && !e.repeat && !editorActive && !afkEliminatedThisRound) {
         placeGuidePlank(
             player.x + player.width / 2 + player.facing * 55,
             player.y + player.height + 6
@@ -44,7 +59,7 @@ window.addEventListener("keydown", (e) => {
     if (key === "f" && !e.repeat) {
         toggleGameFullscreen();
     }
-    if (key === "r" && !editorActive) {
+    if (key === "r" && !editorActive && !afkEliminatedThisRound) {
         respawnPlayer("Reiniciaste al inicio del mapa.");
     }
 });
@@ -76,14 +91,12 @@ function tryCornerJump(runner, block, prevBottom, nextBottom, moveDirInput) {
         : { id: block.material || "wood" };
 
     const matId = spec.id || block.material || "wood";
-    // Excluir chocolate y lava explícitamente
     if (matId === "chocolate" || matId === "lava") return false;
 
     const blockTop = block.y;
     const blockLeft = block.x;
     const blockRight = block.x + block.width;
 
-    // Los pies deben cruzar la cara superior en este paso de caída
     const crossedTop = prevBottom <= blockTop + 7 && nextBottom >= blockTop - 1;
     if (!crossedTop) return false;
 
@@ -103,7 +116,6 @@ function tryCornerJump(runner, block, prevBottom, nextBottom, moveDirInput) {
 
     if (!hitsLeftCorner && !hitsRightCorner) return false;
 
-    // Dirección del impulso: respeta la flecha/tecla presionada si coincide con el borde, o impulsa hacia afuera
     let launchDir = hitsLeftCorner ? -1 : 1;
     if (moveDirInput !== 0) {
         if (hitsLeftCorner && moveDirInput === -1) launchDir = -1;
@@ -827,6 +839,34 @@ function update(dt) {
             remote.bubbleTimer = Math.max(0, remote.bubbleTimer - dt);
             if (remote.bubbleTimer === 0) remote.bubbleText = "";
         }
+    }
+
+    if (!arrivedThisRound && !afkEliminatedThisRound) {
+        if (lastAfkX === null || lastAfkY === null) {
+            lastAfkX = player.x;
+            lastAfkY = player.y;
+        }
+        const movedDist = Math.hypot(player.x - lastAfkX, player.y - lastAfkY);
+        const hasInput = keys.left || keys.right || keys.up || keys.spaceJump;
+
+        if (movedDist > 2 || hasInput) {
+            afkIdleTimer = 0;
+            lastAfkX = player.x;
+            lastAfkY = player.y;
+        } else {
+            afkIdleTimer += dt;
+            if (afkIdleTimer >= 20 && typeof eliminatePlayerForAfk === "function") {
+                eliminatePlayerForAfk();
+            }
+        }
+    }
+
+    if (afkEliminatedThisRound) {
+        player.vx = 0;
+        player.vy = 0;
+        player.isClimbing = false;
+        updateRunnerAnimation(player, dt, 0);
+        return;
     }
 
     if (player.standingPlatform) {

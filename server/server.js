@@ -421,6 +421,7 @@ function getOrCreateRoom(roomName) {
             roundClaimed: false,
             roundWinnerId: null,
             roundArrivals: [],
+            roundEliminatedIds: new Set(),
             roundAdvancing: false,
             nextRoundTimer: null,
             guideId: null,
@@ -530,6 +531,7 @@ function serializeClientState(client) {
         x: client.state.x,
         y: client.state.y,
         isClimbing: client.state.isClimbing,
+        afkEliminated: Boolean(client.state.afkEliminated),
         hasGem: client.state.hasGem,
         stamina: client.state.stamina,
         maxStamina: client.state.maxStamina,
@@ -561,10 +563,12 @@ function resetRoomForNextRound(room, nextMapIndex) {
     room.roundClaimed = false;
     room.roundWinnerId = null;
     room.roundArrivals = [];
+    room.roundEliminatedIds = new Set();
     room.planks = [];
 
     for (const rc of getRoomClients(room.name)) {
         rc.state.hasGem = false;
+        rc.state.afkEliminated = false;
         rc.state.x = 110;
         rc.state.y = 340;
         rc.state.isClimbing = false;
@@ -623,6 +627,7 @@ function joinClientToRoom(client, targetRoomName) {
 
     client.room = nextRoom.name;
     client.state.hasGem = false;
+    client.state.afkEliminated = false;
     client.state.x = 110;
     client.state.y = 340;
     client.state.isClimbing = false;
@@ -708,6 +713,7 @@ wss.on("connection", (ws) => {
             x: 110,
             y: 340,
             isClimbing: false,
+            afkEliminated: false,
             hasGem: false,
             stamina: 100,
             maxStamina: 100
@@ -1817,6 +1823,9 @@ wss.on("connection", (ws) => {
             if (typeof msg.isClimbing === "boolean") {
                 client.state.isClimbing = msg.isClimbing;
             }
+            if (typeof msg.afkEliminated === "boolean") {
+                client.state.afkEliminated = msg.afkEliminated;
+            }
             if (typeof msg.hasGem === "boolean") {
                 client.state.hasGem = msg.hasGem;
             }
@@ -1895,6 +1904,32 @@ wss.on("connection", (ws) => {
                 recipientClient.ws.send(JSON.stringify(payload));
             }
             ws.send(JSON.stringify(payload));
+        } else if (msg.type === "player_afk_out") {
+            const room = getOrCreateRoom(client.room);
+            if (room.roundAdvancing) return;
+            if (typeof msg.expectedMapIndex === "number" && msg.expectedMapIndex !== room.mapIndex) {
+                return;
+            }
+
+            client.state.afkEliminated = true;
+            client.state.hasGem = false;
+            room.roundEliminatedIds = room.roundEliminatedIds || new Set();
+            room.roundEliminatedIds.add(client.id);
+
+            broadcastToRoom(room.name, {
+                type: "player_state",
+                player: serializeClientState(client)
+            });
+
+            const activeClients = getRoomClients(room.name);
+            const resolvedCount = new Set([
+                ...(room.roundArrivals || []).map((a) => a.id),
+                ...room.roundEliminatedIds
+            ]).size;
+
+            if (activeClients.length > 0 && resolvedCount >= activeClients.length) {
+                advanceRoomRound(room, "⏭️ Ronda adelantada: jugadores inactivos eliminados.");
+            }
         } else if (msg.type === "player_arrived") {
             const room = getOrCreateRoom(client.room);
             if (room.roundAdvancing) return;
@@ -1920,7 +1955,11 @@ wss.on("connection", (ws) => {
                 }
 
                 const activeClients = getRoomClients(room.name);
-                const allArrivedNow = activeClients.length > 0 && room.roundArrivals.length >= activeClients.length;
+                const resolvedCount = new Set([
+                    ...(room.roundArrivals || []).map((a) => a.id),
+                    ...(room.roundEliminatedIds || [])
+                ]).size;
+                const allArrivedNow = activeClients.length > 0 && resolvedCount >= activeClients.length;
 
                 if (allArrivedNow) {
                     room.roundAdvancing = true;
@@ -1930,7 +1969,7 @@ wss.on("connection", (ws) => {
                         arrival: arrivalEntry,
                         arrivals: [],
                         advanceRound: true,
-                        reason: "🏁 ¡Todos los jugadores llegaron a la casita!",
+                        reason: "🏁 ¡Todos los jugadores activos terminaron la ronda!",
                         nextMapIndex,
                         nextGuideId,
                         approvedCustomMaps: approvedMapsDb,
@@ -1988,7 +2027,11 @@ wss.on("connection", (ws) => {
             }
 
             const activeClients = getRoomClients(room.name);
-            const allArrivedNow = activeClients.length > 0 && room.roundArrivals.length >= activeClients.length;
+            const resolvedCount = new Set([
+                ...(room.roundArrivals || []).map((a) => a.id),
+                ...(room.roundEliminatedIds || [])
+            ]).size;
+            const allArrivedNow = activeClients.length > 0 && resolvedCount >= activeClients.length;
 
             if (allArrivedNow) {
                 room.roundAdvancing = true;
@@ -2056,18 +2099,26 @@ wss.on("connection", (ws) => {
                 item.isFirst = idx === 0 && item.id === roomObj.roundWinnerId;
             });
 
+            if (roomObj.roundEliminatedIds) {
+                roomObj.roundEliminatedIds.delete(id);
+            }
+
             const nextGuide = ensureRoomGuide(roomObj);
             if (nextGuide) {
                 broadcastToRoom(leftRoomName, { type: "guide_assigned", guideId: nextGuide });
             }
 
             const remainingClients = getRoomClients(leftRoomName);
+            const resolvedCount = new Set([
+                ...(roomObj.roundArrivals || []).map((a) => a.id),
+                ...(roomObj.roundEliminatedIds || [])
+            ]).size;
             if (
                 remainingClients.length > 0 &&
                 !roomObj.roundAdvancing &&
-                roomObj.roundArrivals.length >= remainingClients.length
+                resolvedCount >= remainingClients.length
             ) {
-                advanceRoomRound(roomObj, "🏁 ¡Todos los jugadores restantes llegaron a la casita!");
+                advanceRoomRound(roomObj, "🏁 ¡Todos los jugadores restantes terminaron la ronda!");
             }
         }
     });

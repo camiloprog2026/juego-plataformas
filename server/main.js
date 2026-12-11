@@ -1540,6 +1540,11 @@ function resetRoomStateForSwitch(nextRoom, guideId = null) {
     particles = [];
     claimedThisRound = false;
     breadCollectedThisRound = false;
+    afkIdleTimer = 0;
+    afkEliminatedThisRound = false;
+    player.afkEliminated = false;
+    lastAfkX = null;
+    lastAfkY = null;
     roundDeaths = 0;
     roundTime = 0;
     statusMessage = "";
@@ -2120,6 +2125,7 @@ function createRunner(name, color, hat, speed) {
         contactMaterial: "wood",
         contactBlockSpec: null,
         isClimbing: false,
+        afkEliminated: false,
         hasGem: false,
         firsts: 0,
         rounds: 0,
@@ -2175,6 +2181,7 @@ if (canvas) {
 
     canvas.addEventListener("click", (e) => {
         if (editorActive || anyModalOpen()) return;
+        registerPlayerActivity();
         const { x, y } = getCanvasWorldCoords(e);
 
         if (!isLocalPlayerGuide()) {
@@ -2218,6 +2225,7 @@ function upsertRemotePlayer(p) {
     if (!prev) {
         remotePlayers.set(p.id, {
             ...p,
+            afkEliminated: Boolean(p.afkEliminated),
             equippedTitle: p.equippedTitle || "auto",
             equippedAccessory: p.equippedAccessory || "none",
             clanId: p.clanId || null,
@@ -2240,6 +2248,7 @@ function upsertRemotePlayer(p) {
     remotePlayers.set(p.id, {
         ...prev,
         ...p,
+        afkEliminated: p.afkEliminated !== undefined ? Boolean(p.afkEliminated) : Boolean(prev.afkEliminated),
         equippedTitle: p.equippedTitle || prev.equippedTitle || "auto",
         equippedAccessory: p.equippedAccessory || prev.equippedAccessory || "none",
         clanId: p.clanId !== undefined ? p.clanId : prev.clanId || null,
@@ -2404,7 +2413,41 @@ let roundDeaths = 0;
 let statusMessage = "";
 let claimedThisRound = false;
 let breadCollectedThisRound = false;
+let afkIdleTimer = 0;
+let afkEliminatedThisRound = false;
+let lastAfkX = null;
+let lastAfkY = null;
 let activeSpawnPoint = { x: 110, y: 340 };
+
+function registerPlayerActivity() {
+    afkIdleTimer = 0;
+    if (typeof player !== "undefined") {
+        lastAfkX = player.x;
+        lastAfkY = player.y;
+    }
+}
+
+function eliminatePlayerForAfk() {
+    if (afkEliminatedThisRound || arrivedThisRound) return;
+    afkEliminatedThisRound = true;
+    player.afkEliminated = true;
+    player.hasGem = false;
+    player.vx = 0;
+    player.vy = 0;
+    player.isClimbing = false;
+    statusMessage = "💤 Quedaste fuera de esta ronda por 20s de inactividad.";
+    appendSystemMessage("💤 Quedaste fuera de esta ronda por llevar 20s sin moverte.");
+    sendPlayerState();
+
+    if (socket && socket.readyState === WebSocket.OPEN) {
+        socket.send(
+            JSON.stringify({
+                type: "player_afk_out",
+                expectedMapIndex: currentMapIndex
+            })
+        );
+    }
+}
 
 function computePlatformOffset(plat, elapsedSeconds) {
     const minVal = Math.min(plat.min, plat.max);
@@ -2467,6 +2510,8 @@ function respawnPlayer(reason = "¡Golpe en zona de peligro! Volviste al inicio.
     player.isClimbing = false;
     player.hasGem = false;
     player.stamina = player.maxStamina;
+    lastAfkX = player.x;
+    lastAfkY = player.y;
     statusMessage = reason;
 }
 
