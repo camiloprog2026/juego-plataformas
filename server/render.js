@@ -402,9 +402,10 @@ function drawDogPaw(hipX, hipY, angleRad, legLen, thickness, furColor, pawColor)
 function drawPlayerNameBadgeWithLevel(targetCtx, runner, cx, nameY, isGuide) {
     if (!targetCtx) return;
     const clanTagPrefix = runner.clanTag ? `[${runner.clanTag}] ` : "";
+    const afkSuffix = runner.afkEliminated ? " (AFK)" : "";
     const displayName = isGuide
-        ? `🛡️ ${clanTagPrefix}${runner.name}`
-        : `${clanTagPrefix}${runner.name}`;
+        ? `🛡️ ${clanTagPrefix}${runner.name}${afkSuffix}`
+        : `${clanTagPrefix}${runner.name}${afkSuffix}`;
 
     targetCtx.save();
     targetCtx.font = "bold 12px sans-serif";
@@ -432,7 +433,7 @@ function drawPlayerNameBadgeWithLevel(targetCtx, runner, cx, nameY, isGuide) {
     targetCtx.strokeStyle = "rgba(10, 15, 24, 0.85)";
     targetCtx.strokeText(displayName, startX + emblemSize + gap, nameY);
 
-    targetCtx.fillStyle = isGuide ? "#7dd3fc" : "#f8fafc";
+    targetCtx.fillStyle = runner.afkEliminated ? "#94a3b8" : (isGuide ? "#7dd3fc" : "#f8fafc");
     targetCtx.fillText(displayName, startX + emblemSize + gap, nameY);
     targetCtx.restore();
 }
@@ -823,14 +824,21 @@ function draw() {
 
     for (const remote of remotePlayers.values()) {
         if (typeof shouldRenderRemotePlayer === "function" && !shouldRenderRemotePlayer(remote)) continue;
-        const alpha = typeof getRemotePlayerAlpha === "function" ? getRemotePlayerAlpha(remote) : 1;
+        const baseAlpha = typeof getRemotePlayerAlpha === "function" ? getRemotePlayerAlpha(remote) : 1;
+        const alpha = remote.afkEliminated ? Math.min(baseAlpha, 0.35) : baseAlpha;
         ctx.save();
         ctx.globalAlpha = alpha;
         drawDogRunner(remote);
         ctx.restore();
     }
 
+    ctx.save();
+    if (player.afkEliminated) {
+        ctx.globalAlpha = 0.4;
+    }
     drawDogRunner(player);
+    ctx.restore();
+
     drawEditorPreviewOverlay();
 
     const timeText =

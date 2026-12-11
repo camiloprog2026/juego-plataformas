@@ -18,6 +18,7 @@ function sendPlayerState() {
             vy: player.vy,
             onGround: player.onGround,
             isClimbing: player.isClimbing,
+            afkEliminated: Boolean(typeof afkEliminatedThisRound !== "undefined" ? afkEliminatedThisRound : player.afkEliminated),
             hasGem: player.hasGem,
             stamina: player.stamina,
             maxStamina: player.maxStamina,
@@ -38,14 +39,28 @@ function syncApprovedMapsFromMessage(msg) {
 
 function resetLocalRoundFlags() {
     player.hasGem = false;
+    player.afkEliminated = false;
     claimedThisRound = false;
     breadCollectedThisRound = false;
     if (typeof arrivedThisRound !== "undefined") {
         arrivedThisRound = false;
     }
+    if (typeof afkIdleTimer !== "undefined") {
+        afkIdleTimer = 0;
+    }
+    if (typeof afkEliminatedThisRound !== "undefined") {
+        afkEliminatedThisRound = false;
+    }
+    if (typeof lastAfkX !== "undefined") {
+        lastAfkX = player.x;
+    }
+    if (typeof lastAfkY !== "undefined") {
+        lastAfkY = player.y;
+    }
     for (const remote of remotePlayers.values()) {
         remote.hasGem = false;
         remote.isClimbing = false;
+        remote.afkEliminated = false;
         remote.vx = 0;
         remote.vy = 0;
     }
@@ -233,6 +248,7 @@ try {
             }
 
             loadMap(msg.mapIndex ?? 0);
+            resetLocalRoundFlags();
 
             if (Array.isArray(msg.planks)) {
                 for (const plank of msg.planks) {
@@ -347,6 +363,7 @@ try {
                 const nextMapObj = rotation[nextIdx] || rotation[0];
                 const nextName = nextMapObj ? nextMapObj.name : "Siguiente Mapa";
                 loadMap(nextIdx, `${msg.reason || "Nueva ronda"} — ${nextName}`);
+                resetLocalRoundFlags();
                 sendPlayerState();
                 renderRoster();
             }
@@ -410,6 +427,7 @@ try {
                     nextIdx,
                     `¡FIRST de ${msg.winnerName} (${msg.winTime}s)! Siguiente: ${nextName}`
                 );
+                resetLocalRoundFlags();
                 sendPlayerState();
             } else {
                 claimedThisRound = true;
@@ -441,6 +459,7 @@ try {
             const nextMapObj = rotation[nextIdx] || rotation[0];
             const nextName = nextMapObj ? nextMapObj.name : "Siguiente Mapa";
             loadMap(nextIdx, `${msg.reason || "Nueva ronda"} — ${nextName}`);
+            resetLocalRoundFlags();
             sendPlayerState();
             renderRoster();
         }

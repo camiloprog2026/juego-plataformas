@@ -1540,6 +1540,7 @@ function resetRoomStateForSwitch(nextRoom, guideId = null) {
     particles = [];
     claimedThisRound = false;
     breadCollectedThisRound = false;
+    arrivedThisRound = false;
     afkIdleTimer = 0;
     afkEliminatedThisRound = false;
     player.afkEliminated = false;
@@ -1579,6 +1580,7 @@ function requestJoinRoom(targetRoom) {
     } else {
         resetRoomStateForSwitch(finalRoom, resolveModeForRoom(finalRoom).id === "guia" ? mySocketId : null);
         loadMap(0);
+        if (typeof resetLocalRoundFlags === "function") resetLocalRoundFlags();
     }
 }
 
@@ -2428,7 +2430,7 @@ function registerPlayerActivity() {
 }
 
 function eliminatePlayerForAfk() {
-    if (afkEliminatedThisRound || arrivedThisRound) return;
+    if (afkEliminatedThisRound || (typeof arrivedThisRound !== "undefined" && arrivedThisRound)) return;
     afkEliminatedThisRound = true;
     player.afkEliminated = true;
     player.hasGem = false;
@@ -2527,5 +2529,8 @@ renderRoster();
 renderClanModal();
 renderFriendsModal();
 loadMap(0);
+if (typeof resetLocalRoundFlags === "function") {
+    resetLocalRoundFlags();
+}
 syncMapLoaderPermissions();
 appendSystemMessage("Bienvenido a la sala. ¡Recoge el pan 🥖 y llega a la casita de perros!");

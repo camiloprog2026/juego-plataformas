@@ -777,7 +777,9 @@ function update(dt) {
                 })
             );
         } else {
+            if (typeof resetLocalRoundFlags === "function") resetLocalRoundFlags();
             loadMap(currentMapIndex + 1);
+            if (typeof resetLocalRoundFlags === "function") resetLocalRoundFlags();
         }
         return;
     }
@@ -928,7 +930,9 @@ function update(dt) {
             if (socket && socket.readyState === WebSocket.OPEN) {
                 socket.send(JSON.stringify({ type: "claim_first" }));
             } else {
+                if (typeof resetLocalRoundFlags === "function") resetLocalRoundFlags();
                 loadMap(currentMapIndex + 1, "¡Llegaste a la casita! Siguiente mapa.");
+                if (typeof resetLocalRoundFlags === "function") resetLocalRoundFlags();
             }
         } else if (!arrivedThisRound) {
             arrivedThisRound = true;
